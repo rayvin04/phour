@@ -1,0 +1,24 @@
+{
+  "name": "Phour Mobile",
+  "short_name": "Phour",
+  "description": "Local-first, offline-first productivity companion for tasks, habits, focus sessions, and notes.",
+  "start_url": "/?bare=1",
+  "display": "standalone",
+  "background_color": "#0C0F16",
+  "theme_color": "#0C0F16",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icons/icon-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

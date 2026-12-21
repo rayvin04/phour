@@ -36,9 +36,9 @@ Tasks, habits, focus sessions, plain-file notes (`.md` / `.txt` / `.docx`), loca
 
 | Platform | Status | Download |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | **Available (`v1.0.0`)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
-| **macOS (Apple Silicon / Intel)** | **CI Ready (`v1.0.0`)** | Automated `.dmg` matrix workflow included |
-| **Android & iOS** | Planned (**v2.0**) | Companion mobile app sharing the same sync protocol |
+| **Windows 10 / 11 (64-bit)** | **Available (`v1.1.0`)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
+| **macOS (Apple Silicon / Intel)** | **CI Ready (`v1.1.0`)** | Automated `.dmg` matrix workflow included |
+| **Android & iOS (Mobile `mobile/`)** | **Available (`v2.0`)** | Offline PWA (`mobile/`) + automated Android `.apk` release job |
 
 > **No developer tools required:** End users downloading `.exe` / `.msi` / `.dmg` do **not** need VS Code, Visual Studio Build Tools, Rust, or Node — just double-click and install.
 > **Windows SmartScreen note:** Early open-source preview installers aren't code-signed yet. If Windows shows *"Windows protected your PC"*, click **More info → Run anyway** (or build directly from source below).
@@ -172,7 +172,8 @@ pnpm tauri:build
 - [x] **v0.4 (Local MCP & Craft Pass):** Built-in `phour-mcp` stdio server, universal `Ctrl+K` search, `AGENTS.md`, Apple-Design spring polish & accessible `AlertDialog`
 - [x] **v0.5 (Public Release Polish):** Vault Trash Restore, 1-click local `.zip` backup, bundled `phour-mcp.exe` in installers & Windows + macOS `.dmg` release matrix
 - [x] **v1.0 (Public Release):** Cohesive cross-view workspace covers, resizable snap-grid Spatial Canvas, Toast confirmations, `?` Keyboard Shortcuts cheat sheet & live visual QA pass
-- [ ] **v2.0:** Local-first **Mobile companion app** (Android / iOS)
+- [x] **v1.1 (Desktop Polish):** Floating Focus Mini-Timer widget, 22 Workspace Icons & 1-click Markdown summary export
+- [x] **v2.0 (Mobile Companion in `mobile/`):** Offline-first mobile app (PWA + Capacitor Android `.apk`) with isolated workspaces, Task Details & Subtasks, Focus Runway + ambient audio, 28-day Habit heatmap, Notes Markdown preview, JSON backup & Phour Web Sync
 
 ---
 

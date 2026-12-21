@@ -11,6 +11,11 @@ dist-ssr/
 src-tauri/target/
 src-tauri/gen/
 
+# Mobile native generated projects
+mobile/android/
+mobile/ios/
+mobile/*.apk
+
 # Logs & Environment
 *.log
 .env
