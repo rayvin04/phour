@@ -3,6 +3,7 @@ mod files_explorer;
 mod models;
 mod storage;
 mod sync;
+mod watcher;
 mod widgets;
 
 use models::{
@@ -48,15 +49,22 @@ fn get_profiles_state(state: State<AppState>) -> Result<ProfilesState, String> {
 }
 
 #[tauri::command]
-fn switch_profile(app: AppHandle, state: State<AppState>, profile_id: String) -> Result<ProfilesState, String> {
+fn switch_profile(
+    app: AppHandle,
+    state: State<AppState>,
+    vault_watcher: State<watcher::VaultWatcher>,
+    profile_id: String,
+) -> Result<ProfilesState, String> {
     let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
     if !guard.profiles.iter().any(|p| p.id == profile_id) {
         return Err("Profile does not exist".to_string());
     }
     guard.active_profile_id = profile_id;
     storage::save_profiles_state(&guard)?;
+    let vault_path = PathBuf::from(storage::get_active_profile(&guard)?.vault_path);
     let cloned = guard.clone();
     drop(guard);
+    let _ = vault_watcher.watch_vault(app.clone(), &vault_path);
     widgets::broadcast_data_change(&app, "profile");
     Ok(cloned)
 }
@@ -65,13 +73,16 @@ fn switch_profile(app: AppHandle, state: State<AppState>, profile_id: String) ->
 fn create_profile(
     app: AppHandle,
     state: State<AppState>,
+    vault_watcher: State<watcher::VaultWatcher>,
     name: String,
     custom_path: Option<String>,
     accent_id: Option<String>,
 ) -> Result<Profile, String> {
     let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
     let profile = storage::create_profile(&mut guard, name, custom_path, accent_id)?;
+    let vault_path = PathBuf::from(&profile.vault_path);
     drop(guard);
+    let _ = vault_watcher.watch_vault(app.clone(), &vault_path);
     widgets::broadcast_data_change(&app, "profile");
     Ok(profile)
 }
@@ -516,7 +527,18 @@ pub fn run() {
             profiles: Mutex::new(profiles),
             settings: Mutex::new(settings),
         })
+        .manage(watcher::VaultWatcher::default())
         .setup(|app| {
+            // 0. Live Vault File Watcher
+            if let Ok(guard) = app.state::<AppState>().profiles.lock() {
+                if let Ok(active) = storage::get_active_profile(&guard) {
+                    let vault_path = PathBuf::from(active.vault_path);
+                    let _ = app
+                        .state::<watcher::VaultWatcher>()
+                        .watch_vault(app.handle().clone(), &vault_path);
+                }
+            }
+
             // 1. System Tray
             let show_item = MenuItem::with_id(app, "show", "Open Phour", true, None::<&str>)?;
             let sticky_item = MenuItem::with_id(app, "new_sticky", "New Sticky Note (Ctrl+Alt+N)", true, None::<&str>)?;

@@ -1,4 +1,5 @@
 import {
+  Check,
   ExternalLink,
   FileDown,
   FilePlus,
@@ -9,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { countWords, parseMarkdownBlocks, tokenizeInline } from '@/lib/markdown'
 import { phourApi } from '@/lib/phour-bridge'
 import type { DocxDocument, NoteItem } from '@/types/phour'
 
@@ -33,6 +35,7 @@ export function NotesView({
   const [search, setSearch] = useState('')
   const [draftTitle, setDraftTitle] = useState('')
   const [draftContent, setDraftContent] = useState('')
+  const [editorMode, setEditorMode] = useState<'write' | 'preview'>('write')
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [docxPreview, setDocxPreview] = useState<DocxDocument | null>(null)
   const [docxError, setDocxError] = useState<string | null>(null)
@@ -292,7 +295,27 @@ export function NotesView({
                 <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                   {selected.fileName} · {saveState === 'saving' ? 'Saving to disk...' : 'Saved locally'}
                 </span>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {selected.extension === 'md' && (
+                    <div className="segmented" style={{ marginRight: 2 }}>
+                      <button
+                        type="button"
+                        className={editorMode === 'write' ? 'active' : ''}
+                        onClick={() => setEditorMode('write')}
+                        style={{ height: 22, padding: '0 8px', fontSize: 11.5 }}
+                      >
+                        Write
+                      </button>
+                      <button
+                        type="button"
+                        className={editorMode === 'preview' ? 'active' : ''}
+                        onClick={() => setEditorMode('preview')}
+                        style={{ height: 22, padding: '0 8px', fontSize: 11.5 }}
+                      >
+                        Preview
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -332,22 +355,196 @@ export function NotesView({
                 }}
               />
 
-              <textarea
-                className="editor-body"
-                value={draftContent}
-                placeholder="Write freely in Markdown or plain text — autosaved directly to disk..."
-                onChange={(e) => {
-                  const val = e.target.value
-                  setDraftContent(val)
-                  scheduleSave(selected.id, draftTitle, val)
+              {selected.extension === 'md' && editorMode === 'preview' ? (
+                <MarkdownPreview content={draftContent} />
+              ) : (
+                <textarea
+                  className="editor-body"
+                  value={draftContent}
+                  placeholder="Write freely in Markdown or plain text — autosaved directly to disk..."
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setDraftContent(val)
+                    scheduleSave(selected.id, draftTitle, val)
+                  }}
+                />
+              )}
+
+              <div
+                className="mono"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  paddingTop: 10,
+                  borderTop: '1px solid var(--border-subtle)',
+                  fontSize: 11,
+                  color: 'var(--text-muted)',
                 }}
-              />
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selected.filePath}
+                </span>
+                <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+                  {countWords(draftContent)} words · {draftContent.length} chars
+                </span>
+              </div>
             </>
           ) : (
             <div className="empty-state">Create a `.md` or `.txt` note to start writing.</div>
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+function renderInline(text: string) {
+  return tokenizeInline(text).map((tok, idx) => {
+    if (tok.type === 'bold') {
+      return <strong key={idx} style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{tok.value}</strong>
+    }
+    if (tok.type === 'italic') {
+      return <em key={idx}>{tok.value}</em>
+    }
+    if (tok.type === 'code') {
+      return (
+        <code
+          key={idx}
+          className="mono"
+          style={{
+            fontSize: '0.88em',
+            padding: '1px 5px',
+            borderRadius: 5,
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-subtle)',
+            color: 'var(--cyan)',
+          }}
+        >
+          {tok.value}
+        </code>
+      )
+    }
+    return <span key={idx}>{tok.value}</span>
+  })
+}
+
+function MarkdownPreview({ content }: { content: string }) {
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content])
+
+  if (blocks.length === 0) {
+    return (
+      <div className="empty-state" style={{ flex: 1 }}>
+        Nothing to preview yet. Switch to Write to start drafting.
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className="selectable"
+      style={{
+        flex: 1,
+        minHeight: 360,
+        overflowY: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        paddingRight: 6,
+      }}
+    >
+      {blocks.map((block, idx) => {
+        if (block.type === 'h1') {
+          return <h1 key={idx} style={{ margin: '8px 0 2px', fontSize: 22, fontWeight: 700 }}>{renderInline(block.text)}</h1>
+        }
+        if (block.type === 'h2') {
+          return <h2 key={idx} style={{ margin: '8px 0 2px', fontSize: 17.5, fontWeight: 600 }}>{renderInline(block.text)}</h2>
+        }
+        if (block.type === 'h3') {
+          return <h3 key={idx} style={{ margin: '6px 0 2px', fontSize: 15, fontWeight: 600 }}>{renderInline(block.text)}</h3>
+        }
+        if (block.type === 'hr') {
+          return <hr key={idx} style={{ border: 'none', borderTop: '1px solid var(--border-subtle)', margin: '6px 0', width: '100%' }} />
+        }
+        if (block.type === 'blockquote') {
+          return (
+            <blockquote
+              key={idx}
+              style={{
+                margin: 0,
+                padding: '6px 12px',
+                borderLeft: '3px solid var(--accent)',
+                background: 'var(--bg-app)',
+                borderRadius: '0 8px 8px 0',
+                fontSize: 13.5,
+                lineHeight: 1.6,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {renderInline(block.text)}
+            </blockquote>
+          )
+        }
+        if (block.type === 'code') {
+          return (
+            <pre
+              key={idx}
+              className="mono"
+              style={{
+                margin: 0,
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: 12.5,
+                lineHeight: 1.55,
+                overflowX: 'auto',
+              }}
+            >
+              <code>{block.content}</code>
+            </pre>
+          )
+        }
+        if (block.type === 'checklist') {
+          return (
+            <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, lineHeight: 1.55 }}>
+              <span
+                style={{
+                  width: 16,
+                  height: 16,
+                  borderRadius: 5,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: block.checked ? 'var(--accent)' : 'transparent',
+                  border: block.checked ? 'none' : '1.5px solid var(--border-strong)',
+                  color: '#fff',
+                  flexShrink: 0,
+                }}
+              >
+                {block.checked && <Check size={11} strokeWidth={2.5} />}
+              </span>
+              <span style={{ textDecoration: block.checked ? 'line-through' : 'none', color: block.checked ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+                {renderInline(block.text)}
+              </span>
+            </div>
+          )
+        }
+        if (block.type === 'bullet') {
+          return (
+            <div key={idx} style={{ display: 'flex', gap: 8, paddingLeft: 6, fontSize: 14, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+              <span style={{ color: 'var(--accent)' }}>•</span>
+              <span>{renderInline(block.text)}</span>
+            </div>
+          )
+        }
+        return (
+          <p key={idx} style={{ margin: 0, fontSize: 14, lineHeight: 1.65, color: 'var(--text-secondary)' }}>
+            {renderInline(block.text)}
+          </p>
+        )
+      })}
     </div>
   )
 }

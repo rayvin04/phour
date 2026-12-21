@@ -1,12 +1,13 @@
-import { Check, Plus, Search, Trash2 } from 'lucide-react'
+import { Check, Plus, Save, Search, Trash2, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { todayIso } from '@/lib/theme'
-import type { CreateTaskInput, Task, TaskPriority } from '@/types/phour'
+import type { CreateTaskInput, Task, TaskPriority, UpdateTaskInput } from '@/types/phour'
 
 interface TasksViewProps {
   tasks: Task[]
   onCreateTask: (input: CreateTaskInput) => void
   onToggleTask: (task: Task) => void
+  onUpdateTask: (input: UpdateTaskInput) => Promise<void>
   onDeleteTask: (id: string) => void
 }
 
@@ -14,11 +15,20 @@ export function TasksView({
   tasks,
   onCreateTask,
   onToggleTask,
+  onUpdateTask,
   onDeleteTask,
 }: TasksViewProps) {
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
   const [tab, setTab] = useState<'all' | 'today' | 'open' | 'completed'>('all')
   const [search, setSearch] = useState('')
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDescription, setEditDescription] = useState('')
+  const [editPriority, setEditPriority] = useState<TaskPriority>('medium')
+  const [editDueDate, setEditDueDate] = useState('')
+  const [editDueTime, setEditDueTime] = useState('')
+  const [editNotes, setEditNotes] = useState('')
+  const [savingDetail, setSavingDetail] = useState(false)
 
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<TaskPriority>('medium')
@@ -71,8 +81,42 @@ export function TasksView({
     setTitle('')
   }
 
+  const openEditor = (task: Task) => {
+    setSelectedTaskId(task.id)
+    setEditTitle(task.title)
+    setEditDescription(task.description ?? '')
+    setEditPriority(task.priority)
+    setEditDueDate(task.dueDate ?? '')
+    setEditDueTime(task.dueTime ?? '')
+    setEditNotes(task.notes ?? '')
+  }
+
+  const handleSaveDetail = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedTaskId || !editTitle.trim()) return
+    setSavingDetail(true)
+    try {
+      await onUpdateTask({
+        id: selectedTaskId,
+        title: editTitle.trim(),
+        description: editDescription,
+        priority: editPriority,
+        dueDate: editDueDate,
+        dueTime: editDueTime,
+        notes: editNotes,
+      })
+      setSelectedTaskId(null)
+    } finally {
+      setSavingDetail(false)
+    }
+  }
+
   const renderTaskRow = (task: Task) => (
-    <div key={task.id} className="row-item">
+    <div
+      key={task.id}
+      className="row-item"
+      style={selectedTaskId === task.id ? { borderColor: 'var(--accent)' } : undefined}
+    >
       <button
         type="button"
         className={`check-btn ${task.completed ? 'checked' : ''}`}
@@ -81,7 +125,20 @@ export function TasksView({
       >
         {task.completed && <Check size={13} strokeWidth={2.5} />}
       </button>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <button
+        type="button"
+        onClick={() => openEditor(task)}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          border: 'none',
+          background: 'transparent',
+          padding: 0,
+          textAlign: 'left',
+          cursor: 'pointer',
+        }}
+        title="Click to edit task details"
+      >
         <div className={`row-title ${task.completed ? 'done' : ''}`}>{task.title}</div>
         <div className="row-meta">
           {task.dueDate && (
@@ -94,16 +151,20 @@ export function TasksView({
               }}
             >
               {task.dueDate === today ? 'Today' : task.dueDate}
+              {task.dueTime ? ` · ${task.dueTime}` : ''}
             </span>
           )}
           {task.description && <span>· {task.description}</span>}
         </div>
-      </div>
+      </button>
       <span className={`pill pill-${task.priority}`}>{task.priority}</span>
       <button
         type="button"
         className="btn btn-sm"
-        onClick={() => onDeleteTask(task.id)}
+        onClick={() => {
+          if (selectedTaskId === task.id) setSelectedTaskId(null)
+          onDeleteTask(task.id)
+        }}
         aria-label="Delete task"
         style={{ padding: '0 7px', color: 'var(--text-muted)' }}
       >
@@ -276,6 +337,80 @@ export function TasksView({
           {filtered.map(renderTaskRow)}
           {filtered.length === 0 && <div className="empty-state">No tasks match this filter.</div>}
         </div>
+      )}
+
+      {selectedTaskId && (
+        <form onSubmit={(e) => void handleSaveDetail(e)} className="card stack" style={{ gap: 12 }}>
+          <div className="card-header" style={{ marginBottom: 0 }}>
+            <h2 className="card-title">Edit task details</h2>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setSelectedTaskId(null)}
+              aria-label="Close editor"
+              style={{ padding: '0 7px' }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <input
+            className="input"
+            placeholder="Task title"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+          />
+
+          <input
+            className="input"
+            placeholder="Short summary or context (optional)"
+            value={editDescription}
+            onChange={(e) => setEditDescription(e.target.value)}
+          />
+
+          <div style={{ display: 'grid', gridTemplateColumns: '140px 160px 140px', gap: 8 }}>
+            <select
+              className="select"
+              value={editPriority}
+              onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
+            >
+              <option value="low">Low priority</option>
+              <option value="medium">Medium priority</option>
+              <option value="high">High priority</option>
+            </select>
+            <input
+              type="date"
+              className="input"
+              value={editDueDate}
+              onChange={(e) => setEditDueDate(e.target.value)}
+            />
+            <input
+              type="time"
+              className="input"
+              value={editDueTime}
+              onChange={(e) => setEditDueTime(e.target.value)}
+            />
+          </div>
+
+          <textarea
+            className="textarea"
+            rows={3}
+            placeholder="Extra notes..."
+            value={editNotes}
+            onChange={(e) => setEditNotes(e.target.value)}
+            style={{ resize: 'vertical' }}
+          />
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn btn-sm" onClick={() => setSelectedTaskId(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={savingDetail}>
+              <Save size={13} />
+              <span>{savingDetail ? 'Saving...' : 'Save changes'}</span>
+            </button>
+          </div>
+        </form>
       )}
     </div>
   )

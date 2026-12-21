@@ -18,6 +18,7 @@ interface CommandPaletteProps {
   notes: NoteItem[]
   onClose: () => void
   onNavigate: (section: NavSection) => void
+  onNewNote: () => void
   onNewSticky: () => void
   onToggleWidget: (kind: 'todo' | 'habits') => void
 }
@@ -36,6 +37,7 @@ export function CommandPalette({
   notes,
   onClose,
   onNavigate,
+  onNewNote,
   onNewSticky,
   onToggleWidget,
 }: CommandPaletteProps) {
@@ -53,13 +55,14 @@ export function CommandPalette({
 
   const items = useMemo<PaletteItem[]>(() => {
     const base: PaletteItem[] = [
-      { id: 'nav-home', label: 'Go to Home', group: 'Navigate', icon: Home, action: () => onNavigate('home') },
-      { id: 'nav-tasks', label: 'Go to Tasks', group: 'Navigate', icon: CheckSquare, action: () => onNavigate('tasks') },
-      { id: 'nav-habits', label: 'Go to Habits', group: 'Navigate', icon: Repeat, action: () => onNavigate('habits') },
-      { id: 'nav-focus', label: 'Go to Focus Runway', group: 'Navigate', icon: Clock, action: () => onNavigate('focus') },
-      { id: 'nav-notes', label: 'Go to Notes Vault', group: 'Navigate', icon: FileText, action: () => onNavigate('notes') },
-      { id: 'nav-files', label: 'Go to Local Files', group: 'Navigate', icon: FolderOpen, action: () => onNavigate('files') },
-      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', icon: Settings, action: () => onNavigate('settings') },
+      { id: 'nav-home', label: 'Go to Home', group: 'Navigate', hint: 'Ctrl+1', icon: Home, action: () => onNavigate('home') },
+      { id: 'nav-tasks', label: 'Go to Tasks', group: 'Navigate', hint: 'Ctrl+2', icon: CheckSquare, action: () => onNavigate('tasks') },
+      { id: 'nav-habits', label: 'Go to Habits', group: 'Navigate', hint: 'Ctrl+3', icon: Repeat, action: () => onNavigate('habits') },
+      { id: 'nav-focus', label: 'Go to Focus Runway', group: 'Navigate', hint: 'Ctrl+4', icon: Clock, action: () => onNavigate('focus') },
+      { id: 'nav-notes', label: 'Go to Notes Vault', group: 'Navigate', hint: 'Ctrl+5', icon: FileText, action: () => onNavigate('notes') },
+      { id: 'nav-files', label: 'Go to Local Files', group: 'Navigate', hint: 'Ctrl+6', icon: FolderOpen, action: () => onNavigate('files') },
+      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', hint: 'Ctrl+7', icon: Settings, action: () => onNavigate('settings') },
+      { id: 'act-new-note', label: 'New Markdown Note', group: 'Desktop', hint: 'Ctrl+Shift+N', icon: FileText, action: onNewNote },
       { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
       { id: 'act-todo', label: 'Toggle Today Widget', group: 'Desktop', icon: LayoutGrid, action: () => onToggleWidget('todo') },
       { id: 'act-habits', label: 'Toggle Habits Widget', group: 'Desktop', icon: Repeat, action: () => onToggleWidget('habits') },
@@ -80,7 +83,7 @@ export function CommandPalette({
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     )
-  }, [notes, query, onNavigate, onNewSticky, onToggleWidget])
+  }, [notes, query, onNavigate, onNewNote, onNewSticky, onToggleWidget])
 
   useEffect(() => {
     setSelectedIndex(0)

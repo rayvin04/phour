@@ -119,10 +119,47 @@ function MainDesktopApp({
   }, [refreshAll, onSettingsChange])
 
   useEffect(() => {
+    const NAV_KEYS: Record<string, NavSection> = {
+      '1': 'home',
+      '2': 'tasks',
+      '3': 'habits',
+      '4': 'focus',
+      '5': 'notes',
+      '6': 'files',
+      '7': 'settings',
+    }
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.ctrlKey || e.metaKey
+      if (!mod) return
+
+      if (e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPaletteOpen((prev) => !prev)
+        return
+      }
+
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      const inEditable =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable)
+      if (inEditable) return
+
+      const nextSection = NAV_KEYS[e.key]
+      if (nextSection && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        setSection(nextSection)
+        return
+      }
+
+      if (e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        void phourApi.createNote({ title: 'Untitled note', extension: 'md' }).then(async () => {
+          setNotes(await phourApi.listNotes())
+          setSection('notes')
+        })
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -263,6 +300,10 @@ function MainDesktopApp({
                     tasks={tasks}
                     onCreateTask={(input) => void handleCreateTask(input)}
                     onToggleTask={(t) => void handleToggleTask(t)}
+                    onUpdateTask={async (input) => {
+                      await phourApi.updateTask(input)
+                      setTasks(await phourApi.listTasks())
+                    }}
                     onDeleteTask={(id) => void handleDeleteTask(id)}
                   />
                 )}
@@ -346,6 +387,12 @@ function MainDesktopApp({
           notes={notes}
           onClose={() => setPaletteOpen(false)}
           onNavigate={setSection}
+          onNewNote={() => {
+            void phourApi.createNote({ title: 'Untitled note', extension: 'md' }).then(async () => {
+              setNotes(await phourApi.listNotes())
+              setSection('notes')
+            })
+          }}
           onNewSticky={() => void handleNewSticky()}
           onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
         />
