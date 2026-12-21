@@ -4,6 +4,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
+import { WorkspaceCoverModal } from '@/components/WorkspaceCoverModal'
 import { phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
 import { HabitsWidgetSurface } from '@/surfaces/HabitsWidgetSurface'
@@ -11,6 +12,7 @@ import { StickySurface } from '@/surfaces/StickySurface'
 import { TodoWidgetSurface } from '@/surfaces/TodoWidgetSurface'
 import type {
   AppSettings,
+  CanvasCard,
   CreateTaskInput,
   FocusSession,
   Habit,
@@ -18,9 +20,11 @@ import type {
   NavSection,
   NoteItem,
   OpenedFile,
+  Profile,
   ProfilesState,
   Task,
 } from '@/types/phour'
+import { CanvasView } from '@/views/CanvasView'
 import { FilesView } from '@/views/FilesView'
 import { FocusView } from '@/views/FocusView'
 import { HabitsView } from '@/views/HabitsView'
@@ -81,6 +85,7 @@ function MainDesktopApp({
   const [focusMinutes, setFocusMinutes] = useState(25)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
+  const [coverModalProfileId, setCoverModalProfileId] = useState<string | null>(null)
   const [profilesState, setProfilesState] = useState<ProfilesState>({
     activeProfileId: '',
     profiles: [],
@@ -89,18 +94,20 @@ function MainDesktopApp({
   const [habits, setHabits] = useState<Habit[]>([])
   const [sessions, setSessions] = useState<FocusSession[]>([])
   const [notes, setNotes] = useState<NoteItem[]>([])
+  const [canvasCards, setCanvasCards] = useState<CanvasCard[]>([])
   const [openedFiles, setOpenedFiles] = useState<OpenedFile[]>([])
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [activeExternal, setActiveExternal] = useState<ActiveExternalState | null>(null)
   const [folders, setFolders] = useState<MountedFolder[]>([])
 
   const refreshAll = useCallback(async () => {
-    const [pState, tList, hList, fList, nList, mFolders, oFiles] = await Promise.all([
+    const [pState, tList, hList, fList, nList, cList, mFolders, oFiles] = await Promise.all([
       phourApi.getProfilesState(),
       phourApi.listTasks(),
       phourApi.listHabits(),
       phourApi.listFocusSessions(),
       phourApi.listNotes(),
+      phourApi.listCanvasCards(),
       phourApi.listMountedFolders(),
       phourApi.listOpenedFiles(),
     ])
@@ -109,6 +116,7 @@ function MainDesktopApp({
     setHabits(hList)
     setSessions(fList)
     setNotes(nList)
+    setCanvasCards(cList)
     setFolders(mFolders)
     setOpenedFiles(oFiles)
   }, [])
@@ -137,8 +145,9 @@ function MainDesktopApp({
       '3': 'habits',
       '4': 'focus',
       '5': 'notes',
-      '6': 'files',
-      '7': 'settings',
+      '6': 'canvas',
+      '7': 'files',
+      '8': 'settings',
     }
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
@@ -183,6 +192,14 @@ function MainDesktopApp({
       profilesState.profiles.find((p) => p.id === profilesState.activeProfileId) ??
       profilesState.profiles[0],
     [profilesState],
+  )
+
+  const coverModalProfile = useMemo<Profile | undefined>(
+    () =>
+      coverModalProfileId
+        ? profilesState.profiles.find((p) => p.id === coverModalProfileId)
+        : undefined,
+    [coverModalProfileId, profilesState.profiles],
   )
 
   const handleUpdateSettings = async (next: AppSettings) => {
@@ -294,9 +311,10 @@ function MainDesktopApp({
               >
                 {section === 'home' && (
                   <HomeView
-                    profileName={activeProfile?.name ?? 'Personal'}
+                    profile={activeProfile}
                     tasks={tasks}
                     habits={habits}
+                    sessions={sessions}
                     onToggleTask={(t) => void handleToggleTask(t)}
                     onQuickAddTask={(title) =>
                       void handleCreateTask({ title, dueDate: todayIso() })
@@ -308,6 +326,9 @@ function MainDesktopApp({
                     onLaunchFocus={(mins) => {
                       setFocusMinutes(mins)
                       setSection('focus')
+                    }}
+                    onOpenCoverModal={() => {
+                      if (activeProfile) setCoverModalProfileId(activeProfile.id)
                     }}
                   />
                 )}
@@ -376,6 +397,15 @@ function MainDesktopApp({
                   />
                 )}
 
+                {section === 'canvas' && (
+                  <CanvasView
+                    cards={canvasCards}
+                    onCardsChanged={async () => {
+                      setCanvasCards(await phourApi.listCanvasCards())
+                    }}
+                  />
+                )}
+
                 {section === 'files' && (
                   <FilesView
                     folders={folders}
@@ -412,6 +442,7 @@ function MainDesktopApp({
                     onUpdateSettings={handleUpdateSettings}
                     onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
                     onNewSticky={() => void handleNewSticky()}
+                    onOpenCoverForProfile={(p) => setCoverModalProfileId(p.id)}
                   />
                 )}
               </m.div>
@@ -432,12 +463,22 @@ function MainDesktopApp({
           }}
           onNewSticky={() => void handleNewSticky()}
           onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
+          onOpenCoverModal={() => {
+            if (activeProfile) setCoverModalProfileId(activeProfile.id)
+          }}
         />
 
         <CreateWorkspaceModal
           open={createWsOpen}
           onClose={() => setCreateWsOpen(false)}
           onCreate={handleCreateProfile}
+        />
+
+        <WorkspaceCoverModal
+          open={Boolean(coverModalProfile)}
+          profile={coverModalProfile}
+          onClose={() => setCoverModalProfileId(null)}
+          onUpdated={refreshAll}
         />
       </div>
     </LazyMotion>

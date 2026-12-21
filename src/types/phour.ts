@@ -3,6 +3,9 @@ export interface Profile {
   name: string
   vaultPath: string
   accentId: string
+  coverPreset?: string | null
+  coverColor?: string | null
+  coverImagePath?: string | null
   createdAt: string
 }
 
@@ -199,11 +202,24 @@ export interface SyncExecutionResult {
   pulled: number
 }
 
+export interface CanvasCard {
+  id: string
+  title: string
+  content: string
+  color: string
+  x: number
+  y: number
+  width: number
+  height: number
+  updatedAt: string
+}
+
 export type NavSection =
   | 'home'
   | 'tasks'
   | 'habits'
   | 'focus'
   | 'notes'
+  | 'canvas'
   | 'files'
   | 'settings'

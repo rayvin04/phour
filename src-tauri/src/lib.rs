@@ -7,10 +7,10 @@ mod watcher;
 mod widgets;
 
 use models::{
-    AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
-    DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile,
-    ProfilesState, RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task,
-    UpdateNoteInput, UpdateTaskInput,
+    AppSettings, CanvasCard, CreateCanvasCardInput, CreateFocusSessionInput, CreateHabitInput,
+    CreateNoteInput, CreateTaskInput, DocxDocument, FocusSession, FsEntry, Habit, MountedFolder,
+    NoteItem, OpenedFile, Profile, ProfilesState, RemoteWorkspace, StickyWindowState, Subtask,
+    SyncDiffSummary, SyncLink, Task, UpdateCanvasCardInput, UpdateNoteInput, UpdateTaskInput,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -116,6 +116,80 @@ fn remove_profile(
     let _ = vault_watcher.watch_vault(app.clone(), &vault_path);
     widgets::broadcast_data_change(&app, "profile");
     Ok(next)
+}
+
+#[tauri::command]
+fn update_profile_cover(
+    app: AppHandle,
+    state: State<AppState>,
+    profile_id: String,
+    cover_preset: Option<String>,
+    cover_color: Option<String>,
+    source_image_path: Option<String>,
+    clear_image: Option<bool>,
+) -> Result<ProfilesState, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    let next = storage::update_profile_cover(
+        &mut guard,
+        &profile_id,
+        cover_preset,
+        cover_color,
+        source_image_path,
+        clear_image.unwrap_or(false),
+    )?;
+    drop(guard);
+    widgets::broadcast_data_change(&app, "profile");
+    Ok(next)
+}
+
+// ---------------------------------------------------------------------------
+// Offline Spatial Canvas Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_canvas_cards(state: State<AppState>) -> Result<Vec<CanvasCard>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_canvas_cards(&conn)
+}
+
+#[tauri::command]
+fn create_canvas_card(
+    app: AppHandle,
+    state: State<AppState>,
+    input: CreateCanvasCardInput,
+) -> Result<CanvasCard, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let card = storage::create_canvas_card(&conn, input)?;
+    widgets::broadcast_data_change(&app, "canvas");
+    Ok(card)
+}
+
+#[tauri::command]
+fn update_canvas_card(
+    app: AppHandle,
+    state: State<AppState>,
+    input: UpdateCanvasCardInput,
+) -> Result<CanvasCard, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let card = storage::update_canvas_card(&conn, input)?;
+    widgets::broadcast_data_change(&app, "canvas");
+    Ok(card)
+}
+
+#[tauri::command]
+fn delete_canvas_card(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::delete_canvas_card(&conn, &id)?;
+    widgets::broadcast_data_change(&app, "canvas");
+    Ok(())
 }
 
 #[tauri::command]
@@ -783,6 +857,11 @@ pub fn run() {
             create_profile,
             rename_profile,
             remove_profile,
+            update_profile_cover,
+            list_canvas_cards,
+            create_canvas_card,
+            update_canvas_card,
+            delete_canvas_card,
             close_current_window,
             get_app_settings,
             update_app_settings,

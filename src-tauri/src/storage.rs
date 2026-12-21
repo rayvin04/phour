@@ -1,7 +1,8 @@
 use crate::models::{
-    AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
-    FocusSession, Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState,
-    StickyWindowState, Subtask, SyncLink, Task, UpdateNoteInput, UpdateTaskInput,
+    AppSettings, CanvasCard, CreateCanvasCardInput, CreateFocusSessionInput, CreateHabitInput,
+    CreateNoteInput, CreateTaskInput, FocusSession, Habit, MountedFolder, NoteItem, OpenedFile,
+    Profile, ProfilesState, StickyWindowState, Subtask, SyncLink, Task, UpdateCanvasCardInput,
+    UpdateNoteInput, UpdateTaskInput,
 };
 use chrono::{NaiveDate, Utc};
 use directories::UserDirs;
@@ -59,6 +60,9 @@ pub fn load_or_init_profiles() -> Result<ProfilesState, String> {
         name: "Personal".to_string(),
         vault_path: personal_dir.to_string_lossy().to_string(),
         accent_id: "violet".to_string(),
+        cover_preset: None,
+        cover_color: None,
+        cover_image_path: None,
         created_at: now_iso(),
     };
 
@@ -215,6 +219,18 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
             last_synced_at TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS canvas_cards (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL DEFAULT 'Untitled card',
+            content TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT 'default',
+            x REAL NOT NULL DEFAULT 80,
+            y REAL NOT NULL DEFAULT 80,
+            width REAL NOT NULL DEFAULT 260,
+            height REAL NOT NULL DEFAULT 180,
+            updated_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS sync_tombstones (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             entity_type TEXT NOT NULL,
@@ -329,6 +345,9 @@ pub fn create_profile(
         name: trimmed.to_string(),
         vault_path: vault_path.to_string_lossy().to_string(),
         accent_id: accent_id.unwrap_or_else(|| "violet".to_string()),
+        cover_preset: None,
+        cover_color: None,
+        cover_image_path: None,
         created_at: now_iso(),
     };
 
@@ -376,6 +395,72 @@ pub fn remove_profile(state: &mut ProfilesState, profile_id: &str) -> Result<Pro
     if state.active_profile_id == profile_id {
         state.active_profile_id = state.profiles[0].id.clone();
     }
+    save_profiles_state(state)?;
+    Ok(state.clone())
+}
+
+/// Updates a workspace's cover (preset scene/gradient/solid, custom hex color, or copied local image).
+/// Original user image files on disk are NEVER modified or deleted.
+pub fn update_profile_cover(
+    state: &mut ProfilesState,
+    profile_id: &str,
+    cover_preset: Option<String>,
+    cover_color: Option<String>,
+    source_image_path: Option<String>,
+    clear_image: bool,
+) -> Result<ProfilesState, String> {
+    let found = state
+        .profiles
+        .iter_mut()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| "Workspace not found".to_string())?;
+
+    let phour_dir = Path::new(&found.vault_path).join(".phour");
+    fs::create_dir_all(&phour_dir).map_err(|e| format!("Failed creating .phour folder: {}", e))?;
+
+    if let Some(src_raw) = source_image_path.filter(|s| !s.trim().is_empty()) {
+        let src_path = Path::new(src_raw.trim());
+        if !src_path.exists() {
+            return Err("Selected cover image does not exist.".to_string());
+        }
+        let ext = src_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+            return Err("Unsupported image format. Choose PNG, JPG, WebP, or GIF.".to_string());
+        }
+
+        // Clean any old cover.<other_ext> inside .phour/ only
+        for old_ext in ["png", "jpg", "jpeg", "webp", "gif"] {
+            if old_ext != ext {
+                let candidate = phour_dir.join(format!("cover.{}", old_ext));
+                if candidate.exists() {
+                    let _ = fs::remove_file(candidate);
+                }
+            }
+        }
+
+        let dest_path = phour_dir.join(format!("cover.{}", ext));
+        fs::copy(src_path, &dest_path)
+            .map_err(|e| format!("Failed copying cover image into workspace vault: {}", e))?;
+
+        found.cover_image_path = Some(dest_path.to_string_lossy().to_string());
+        found.cover_preset = None;
+        found.cover_color = None;
+    } else if clear_image || cover_preset.is_some() || cover_color.is_some() {
+        for old_ext in ["png", "jpg", "jpeg", "webp", "gif"] {
+            let candidate = phour_dir.join(format!("cover.{}", old_ext));
+            if candidate.exists() {
+                let _ = fs::remove_file(candidate);
+            }
+        }
+        found.cover_image_path = None;
+        found.cover_preset = cover_preset.filter(|s| !s.trim().is_empty());
+        found.cover_color = cover_color.filter(|s| !s.trim().is_empty());
+    }
+
     save_profiles_state(state)?;
     Ok(state.clone())
 }
@@ -1658,6 +1743,139 @@ pub fn record_opened_file(conn: &Connection, path: &str, name: &str, kind: &str)
 
 pub fn remove_opened_file(conn: &Connection, path: &str) -> Result<(), String> {
     conn.execute("DELETE FROM opened_files WHERE path = ?1", params![path])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Offline Spatial Canvas CRUD
+// ---------------------------------------------------------------------------
+
+pub fn list_canvas_cards(conn: &Connection) -> Result<Vec<CanvasCard>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, content, color, x, y, width, height, updated_at
+             FROM canvas_cards ORDER BY updated_at ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(CanvasCard {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                content: r.get(2)?,
+                color: r.get(3)?,
+                x: r.get(4)?,
+                y: r.get(5)?,
+                width: r.get(6)?,
+                height: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub fn create_canvas_card(
+    conn: &Connection,
+    input: CreateCanvasCardInput,
+) -> Result<CanvasCard, String> {
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let card = CanvasCard {
+        id: id.clone(),
+        title: input.title.unwrap_or_else(|| "New card".to_string()),
+        content: input.content.unwrap_or_default(),
+        color: input.color.unwrap_or_else(|| "default".to_string()),
+        x: input.x,
+        y: input.y,
+        width: input.width.unwrap_or(260.0),
+        height: input.height.unwrap_or(180.0),
+        updated_at: now.clone(),
+    };
+    conn.execute(
+        "INSERT INTO canvas_cards (id, title, content, color, x, y, width, height, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            card.id,
+            card.title,
+            card.content,
+            card.color,
+            card.x,
+            card.y,
+            card.width,
+            card.height,
+            card.updated_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(card)
+}
+
+pub fn update_canvas_card(
+    conn: &Connection,
+    input: UpdateCanvasCardInput,
+) -> Result<CanvasCard, String> {
+    let existing = conn
+        .query_row(
+            "SELECT id, title, content, color, x, y, width, height, updated_at
+             FROM canvas_cards WHERE id = ?1",
+            params![input.id],
+            |r| {
+                Ok(CanvasCard {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    content: r.get(2)?,
+                    color: r.get(3)?,
+                    x: r.get(4)?,
+                    y: r.get(5)?,
+                    width: r.get(6)?,
+                    height: r.get(7)?,
+                    updated_at: r.get(8)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Canvas card not found".to_string())?;
+
+    let updated = CanvasCard {
+        id: existing.id,
+        title: input.title.unwrap_or(existing.title),
+        content: input.content.unwrap_or(existing.content),
+        color: input.color.unwrap_or(existing.color),
+        x: input.x.unwrap_or(existing.x),
+        y: input.y.unwrap_or(existing.y),
+        width: input.width.unwrap_or(existing.width),
+        height: input.height.unwrap_or(existing.height),
+        updated_at: now_iso(),
+    };
+    conn.execute(
+        "UPDATE canvas_cards
+         SET title = ?2, content = ?3, color = ?4, x = ?5, y = ?6, width = ?7, height = ?8, updated_at = ?9
+         WHERE id = ?1",
+        params![
+            updated.id,
+            updated.title,
+            updated.content,
+            updated.color,
+            updated.x,
+            updated.y,
+            updated.width,
+            updated.height,
+            updated.updated_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(updated)
+}
+
+pub fn delete_canvas_card(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM canvas_cards WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
     Ok(())
 }

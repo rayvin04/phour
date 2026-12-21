@@ -7,6 +7,7 @@ import {
   GitMerge,
   KeyRound,
   LayoutGrid,
+  Palette,
   Plus,
   RefreshCw,
   StickyNote,
@@ -34,6 +35,7 @@ interface SettingsViewProps {
   onUpdateSettings: (next: AppSettings) => Promise<void>
   onToggleWidget: (kind: 'todo' | 'habits') => void
   onNewSticky: () => void
+  onOpenCoverForProfile: (profile: Profile) => void
 }
 
 export function SettingsView({
@@ -47,6 +49,7 @@ export function SettingsView({
   onUpdateSettings,
   onToggleWidget,
   onNewSticky,
+  onOpenCoverForProfile,
 }: SettingsViewProps) {
   const [newProfileName, setNewProfileName] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -201,6 +204,14 @@ export function SettingsView({
                     </>
                   )}
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onOpenCoverForProfile(p)}
+                >
+                  <Palette size={13} />
+                  <span>Cover</span>
+                </button>
                 <button
                   type="button"
                   className="btn btn-sm"

@@ -1,31 +1,60 @@
-import { ArrowRight, Check, Flame, Play, Plus } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowRight, Check, CheckCircle2, Flame, Palette, Play, Plus, Timer } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { getProfileCoverStyle } from '@/lib/covers'
+import { phourApi } from '@/lib/phour-bridge'
 import { todayIso } from '@/lib/theme'
-import type { Habit, NavSection, Task } from '@/types/phour'
+import type { FocusSession, Habit, NavSection, Profile, Task } from '@/types/phour'
 
 interface HomeViewProps {
-  profileName: string
+  profile: Profile | undefined
   tasks: Task[]
   habits: Habit[]
+  sessions: FocusSession[]
   onToggleTask: (task: Task) => void
   onQuickAddTask: (title: string) => void
   onToggleHabitToday: (habit: Habit) => void
   onNavigate: (section: NavSection) => void
   onLaunchFocus: (minutes: number) => void
+  onOpenCoverModal: () => void
 }
 
 export function HomeView({
-  profileName,
+  profile,
   tasks,
   habits,
+  sessions,
   onToggleTask,
   onQuickAddTask,
   onToggleHabitToday,
   onNavigate,
   onLaunchFocus,
+  onOpenCoverModal,
 }: HomeViewProps) {
   const [quickTitle, setQuickTitle] = useState('')
   const [focusPreset, setFocusPreset] = useState(25)
+  const [customCoverUrl, setCustomCoverUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    if (profile?.coverImagePath) {
+      void phourApi
+        .readFileDataUrl(profile.coverImagePath)
+        .then((url) => {
+          if (active) setCustomCoverUrl(url)
+        })
+        .catch(() => {
+          if (active) setCustomCoverUrl(null)
+        })
+    } else {
+      setCustomCoverUrl(null)
+    }
+    return () => {
+      active = false
+    }
+  }, [profile?.coverImagePath])
+
+  const { style: coverStyle, hasCustomBg } = getProfileCoverStyle(profile, customCoverUrl)
+  const profileName = profile?.name ?? 'Personal'
 
   const today = todayIso()
   const activeTasks = tasks.filter((t) => !t.archived)
@@ -33,6 +62,24 @@ export function HomeView({
   const doneCount = activeTasks.filter((t) => t.completed).length
   const totalCount = activeTasks.length
   const pct = totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100)
+
+  // Local Weekly Insights (last 7 days, computed offline from SQLite rows)
+  const weekAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000
+  const weeklyDoneTasks = tasks.filter((t) => {
+    if (!t.completed) return false
+    const stamp = t.completedAt || t.updatedAt
+    const ms = Date.parse(stamp)
+    return Number.isFinite(ms) ? ms >= weekAgoMs : false
+  }).length
+  const weeklyFocusMins = Math.round(
+    sessions
+      .filter((s) => {
+        const ms = Date.parse(s.startedAt)
+        return Number.isFinite(ms) ? ms >= weekAgoMs : true
+      })
+      .reduce((acc, s) => acc + s.duration, 0) / 60,
+  )
+  const bestStreak = habits.reduce((max, h) => Math.max(max, h.streak), 0)
 
   const hour = new Date().getHours()
   const greeting =
@@ -52,21 +99,65 @@ export function HomeView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
+      <div
+        className={`hero-banner ${hasCustomBg ? 'has-cover' : ''}`}
+        style={coverStyle}
+      >
+        <div style={{ position: 'relative', zIndex: 1 }}>
           <h1 className="pixel-heading">{greeting}</h1>
           <p className="banner-sub">
             {weekday} · {profileName} (offline local vault)
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => onNavigate('notes')}
-        >
-          <span>Open Vault</span>
-          <ArrowRight size={13} />
-        </button>
+        <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm hero-btn"
+            onClick={onOpenCoverModal}
+          >
+            <Palette size={13} />
+            <span>Cover</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm hero-btn"
+            onClick={() => onNavigate('notes')}
+          >
+            <span>Open Vault</span>
+            <ArrowRight size={13} />
+          </button>
+        </div>
+      </div>
+
+      {/* Local Weekly Insights Strip */}
+      <div className="insights-strip">
+        <div className="insight-cell">
+          <div className="stat-tile-label">
+            <CheckCircle2 size={13} style={{ color: 'var(--emerald)' }} />
+            <span>Completed this week</span>
+          </div>
+          <div className="insight-val" style={{ color: 'var(--emerald)' }}>
+            {weeklyDoneTasks}
+          </div>
+        </div>
+        <div className="insight-cell">
+          <div className="stat-tile-label">
+            <Timer size={13} style={{ color: 'var(--cyan)' }} />
+            <span>Focus minutes</span>
+          </div>
+          <div className="insight-val" style={{ color: 'var(--cyan)' }}>
+            {weeklyFocusMins}
+          </div>
+        </div>
+        <div className="insight-cell">
+          <div className="stat-tile-label">
+            <Flame size={13} style={{ color: 'var(--amber)' }} />
+            <span>Best habit streak</span>
+          </div>
+          <div className="insight-val" style={{ color: 'var(--amber)' }}>
+            {bestStreak}d
+          </div>
+        </div>
       </div>
 
       <div className="grid-home">

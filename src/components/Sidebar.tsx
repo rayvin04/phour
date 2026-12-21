@@ -5,6 +5,7 @@ import {
   FileText,
   FolderOpen,
   Home,
+  LayoutDashboard,
   LayoutGrid,
   Plus,
   Repeat,
@@ -35,6 +36,7 @@ const NAV_COLORS: Record<NavSection, string> = {
   habits: 'var(--emerald)',
   focus: '#60a5fa',
   notes: 'var(--amber)',
+  canvas: '#a78bfa',
   files: 'var(--orchid)',
   settings: 'var(--text-secondary)',
 }
@@ -48,6 +50,7 @@ const PRIMARY_ITEMS: { id: NavSection; label: string; icon: typeof Home }[] = [
 
 const WORKSPACE_ITEMS: { id: NavSection; label: string; icon: typeof Home }[] = [
   { id: 'notes', label: 'Notes', icon: FileText },
+  { id: 'canvas', label: 'Canvas', icon: LayoutDashboard },
   { id: 'files', label: 'Files', icon: FolderOpen },
 ]
 

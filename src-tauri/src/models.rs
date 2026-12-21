@@ -7,6 +7,12 @@ pub struct Profile {
     pub name: String,
     pub vault_path: String,
     pub accent_id: String,
+    #[serde(default)]
+    pub cover_preset: Option<String>,
+    #[serde(default)]
+    pub cover_color: Option<String>,
+    #[serde(default)]
+    pub cover_image_path: Option<String>,
     pub created_at: String,
 }
 
@@ -272,6 +278,45 @@ pub struct SyncDiffSummary {
     pub push_notes: usize,
     pub pull_notes: usize,
     pub conflicts: Vec<SyncConflict>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasCard {
+    pub id: String,
+    pub title: String,
+    pub content: String,
+    pub color: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCanvasCardInput {
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub color: Option<String>,
+    pub x: f64,
+    pub y: f64,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCanvasCardInput {
+    pub id: String,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub color: Option<String>,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

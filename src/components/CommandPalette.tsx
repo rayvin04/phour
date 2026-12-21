@@ -4,7 +4,9 @@ import {
   FileText,
   FolderOpen,
   Home,
+  LayoutDashboard,
   LayoutGrid,
+  Palette,
   Repeat,
   Search,
   Settings,
@@ -21,6 +23,7 @@ interface CommandPaletteProps {
   onNewNote: () => void
   onNewSticky: () => void
   onToggleWidget: (kind: 'todo' | 'habits') => void
+  onOpenCoverModal: () => void
 }
 
 interface PaletteItem {
@@ -40,6 +43,7 @@ export function CommandPalette({
   onNewNote,
   onNewSticky,
   onToggleWidget,
+  onOpenCoverModal,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
@@ -60,8 +64,10 @@ export function CommandPalette({
       { id: 'nav-habits', label: 'Go to Habits', group: 'Navigate', hint: 'Ctrl+3', icon: Repeat, action: () => onNavigate('habits') },
       { id: 'nav-focus', label: 'Go to Focus Runway', group: 'Navigate', hint: 'Ctrl+4', icon: Clock, action: () => onNavigate('focus') },
       { id: 'nav-notes', label: 'Go to Notes Vault', group: 'Navigate', hint: 'Ctrl+5', icon: FileText, action: () => onNavigate('notes') },
-      { id: 'nav-files', label: 'Go to Local Files', group: 'Navigate', hint: 'Ctrl+6', icon: FolderOpen, action: () => onNavigate('files') },
-      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', hint: 'Ctrl+7', icon: Settings, action: () => onNavigate('settings') },
+      { id: 'nav-canvas', label: 'Go to Spatial Canvas', group: 'Navigate', hint: 'Ctrl+6', icon: LayoutDashboard, action: () => onNavigate('canvas') },
+      { id: 'nav-files', label: 'Go to Local Files', group: 'Navigate', hint: 'Ctrl+7', icon: FolderOpen, action: () => onNavigate('files') },
+      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', hint: 'Ctrl+8', icon: Settings, action: () => onNavigate('settings') },
+      { id: 'act-cover', label: 'Customize Workspace Cover', group: 'Workspace', icon: Palette, action: onOpenCoverModal },
       { id: 'act-new-note', label: 'New Markdown Note', group: 'Desktop', hint: 'Ctrl+Shift+N', icon: FileText, action: onNewNote },
       { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
       { id: 'act-todo', label: 'Toggle Today Widget', group: 'Desktop', icon: LayoutGrid, action: () => onToggleWidget('todo') },
@@ -83,7 +89,7 @@ export function CommandPalette({
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     )
-  }, [notes, query, onNavigate, onNewNote, onNewSticky, onToggleWidget])
+  }, [notes, query, onNavigate, onNewNote, onNewSticky, onToggleWidget, onOpenCoverModal])
 
   useEffect(() => {
     setSelectedIndex(0)

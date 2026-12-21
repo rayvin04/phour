@@ -5,6 +5,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { openPath, openUrl } from '@tauri-apps/plugin-opener'
 import type {
   AppSettings,
+  CanvasCard,
   CreateTaskInput,
   DocxDocument,
   FocusSession,
@@ -46,6 +47,7 @@ interface PreviewDb {
   folders: MountedFolder[]
   subtasks: Subtask[]
   openedFiles: OpenedFile[]
+  canvasCards: CanvasCard[]
   syncToken: string | null
   syncLink: SyncLink | null
 }
@@ -183,6 +185,7 @@ function readPreviewDb(): PreviewDb {
     folders: [],
     subtasks: [],
     openedFiles: [],
+    canvasCards: [],
     syncToken: null,
     syncLink: null,
   }
@@ -591,6 +594,16 @@ export const phourApi = {
     })
     return typeof selected === 'string' ? selected : null
   },
+  async pickImageDialog(): Promise<string | null> {
+    if (!isTauriRuntime()) return null
+    const selected = await openDialog({
+      directory: false,
+      multiple: false,
+      title: 'Choose Workspace Cover Image',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+    })
+    return typeof selected === 'string' ? selected : null
+  },
   async openInOs(targetPath: string): Promise<void> {
     if (isTauriRuntime()) {
       await openPath(targetPath)
@@ -634,6 +647,102 @@ export const phourApi = {
     }
     writePreviewDb(db)
     return db.profiles
+  },
+  async updateProfileCover(params: {
+    profileId: string
+    coverPreset?: string | null
+    coverColor?: string | null
+    sourceImagePath?: string | null
+    clearImage?: boolean
+  }): Promise<ProfilesState> {
+    if (isTauriRuntime()) {
+      return invoke('update_profile_cover', {
+        profileId: params.profileId,
+        coverPreset: params.coverPreset ?? null,
+        coverColor: params.coverColor ?? null,
+        sourceImagePath: params.sourceImagePath ?? null,
+        clearImage: params.clearImage ?? false,
+      })
+    }
+    const db = readPreviewDb()
+    db.profiles.profiles = db.profiles.profiles.map((p) => {
+      if (p.id !== params.profileId) return p
+      return {
+        ...p,
+        coverPreset: params.sourceImagePath ? null : params.coverPreset ?? null,
+        coverColor: params.sourceImagePath ? null : params.coverColor ?? null,
+        coverImagePath: params.sourceImagePath
+          ? params.sourceImagePath
+          : params.clearImage || params.coverPreset || params.coverColor
+            ? null
+            : p.coverImagePath ?? null,
+      }
+    })
+    writePreviewDb(db)
+    return db.profiles
+  },
+
+  // Offline Spatial Canvas
+  async listCanvasCards(): Promise<CanvasCard[]> {
+    if (isTauriRuntime()) return invoke('list_canvas_cards')
+    return readPreviewDb().canvasCards ?? []
+  },
+  async createCanvasCard(input: {
+    title?: string
+    content?: string
+    color?: string
+    x: number
+    y: number
+    width?: number
+    height?: number
+  }): Promise<CanvasCard> {
+    if (isTauriRuntime()) return invoke('create_canvas_card', { input })
+    const db = readPreviewDb()
+    const card: CanvasCard = {
+      id: crypto.randomUUID(),
+      title: input.title ?? 'New card',
+      content: input.content ?? '',
+      color: input.color ?? 'default',
+      x: input.x,
+      y: input.y,
+      width: input.width ?? 260,
+      height: input.height ?? 180,
+      updatedAt: new Date().toISOString(),
+    }
+    db.canvasCards = [...(db.canvasCards ?? []), card]
+    writePreviewDb(db)
+    return card
+  },
+  async updateCanvasCard(input: {
+    id: string
+    title?: string
+    content?: string
+    color?: string
+    x?: number
+    y?: number
+    width?: number
+    height?: number
+  }): Promise<CanvasCard> {
+    if (isTauriRuntime()) return invoke('update_canvas_card', { input })
+    const db = readPreviewDb()
+    const list = db.canvasCards ?? []
+    const idx = list.findIndex((c) => c.id === input.id)
+    if (idx === -1) throw new Error('Canvas card not found')
+    const updated: CanvasCard = {
+      ...list[idx],
+      ...input,
+      updatedAt: new Date().toISOString(),
+    }
+    list[idx] = updated
+    db.canvasCards = list
+    writePreviewDb(db)
+    return updated
+  },
+  async deleteCanvasCard(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('delete_canvas_card', { id })
+    const db = readPreviewDb()
+    db.canvasCards = (db.canvasCards ?? []).filter((c) => c.id !== id)
+    writePreviewDb(db)
   },
 
   // Cloud Sync

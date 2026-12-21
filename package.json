@@ -1,7 +1,7 @@
 {
   "name": "phour",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Local-first, open-source desktop productivity workspace built with Rust and Tauri.",
   "type": "module",
   "scripts": {
