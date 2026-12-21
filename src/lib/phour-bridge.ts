@@ -12,10 +12,12 @@ import type {
   Habit,
   MountedFolder,
   NoteItem,
+  OpenedFile,
   Profile,
   ProfilesState,
   RemoteWorkspace,
   StickyWindowState,
+  Subtask,
   SyncDiffSummary,
   SyncExecutionResult,
   SyncLink,
@@ -42,6 +44,8 @@ interface PreviewDb {
   focus: FocusSession[]
   notes: NoteItem[]
   folders: MountedFolder[]
+  subtasks: Subtask[]
+  openedFiles: OpenedFile[]
   syncToken: string | null
   syncLink: SyncLink | null
 }
@@ -156,6 +160,8 @@ function readPreviewDb(): PreviewDb {
           '# Welcome to Phour Desktop\n\nEverything here lives privately on your computer.\n\n- Notes are real `.md` and `.txt` files inside your local vault folder.\n- Tasks, habits, and focus sessions live in a tiny local SQLite file (`phour.db`).\n- Pop out any note as a floating Windows sticky note (`Ctrl+Alt+N`).\n',
         excerpt: 'Everything here lives privately on your computer.',
         color: 'default',
+        folder: '',
+        pinned: true,
         isSticky: false,
         updatedAt: now,
       },
@@ -168,11 +174,15 @@ function readPreviewDb(): PreviewDb {
         content: '- Ship Windows v1 installer\n- Test .docx import\n- Pin Today widget to desktop',
         excerpt: 'Ship Windows v1 installer',
         color: 'amber',
+        folder: '',
+        pinned: false,
         isSticky: true,
         updatedAt: now,
       },
     ],
     folders: [],
+    subtasks: [],
+    openedFiles: [],
     syncToken: null,
     syncLink: null,
   }
@@ -377,6 +387,8 @@ export const phourApi = {
     content?: string
     extension?: 'md' | 'txt'
     color?: string
+    folder?: string
+    pinned?: boolean
     isSticky?: boolean
   }): Promise<NoteItem> {
     if (isTauriRuntime()) return invoke('create_note', { input })
@@ -392,6 +404,8 @@ export const phourApi = {
       content: input.content ?? '',
       excerpt: (input.content ?? '').slice(0, 90) || 'Empty note',
       color: input.color ?? (input.isSticky ? 'amber' : 'default'),
+      folder: input.folder ?? '',
+      pinned: input.pinned ?? false,
       isSticky: input.isSticky ?? false,
       updatedAt: now,
     }
@@ -404,6 +418,8 @@ export const phourApi = {
     title?: string
     content?: string
     color?: string
+    folder?: string
+    pinned?: boolean
     isSticky?: boolean
   }): Promise<NoteItem> {
     if (isTauriRuntime()) return invoke('update_note', { input })
@@ -474,6 +490,62 @@ export const phourApi = {
   async writeExternalTextFile(filePath: string, content: string): Promise<void> {
     if (isTauriRuntime()) return invoke('write_external_text_file', { filePath, content })
   },
+  async readFileDataUrl(filePath: string): Promise<string> {
+    if (isTauriRuntime()) return invoke('read_file_data_url', { filePath })
+    throw new Error('Inline binary preview requires the native Windows app.')
+  },
+
+  // Subtasks
+  async listSubtasks(taskId: string): Promise<Subtask[]> {
+    if (isTauriRuntime()) return invoke('list_subtasks', { taskId })
+    return (readPreviewDb().subtasks ?? []).filter((s) => s.taskId === taskId)
+  },
+  async createSubtask(taskId: string, title: string): Promise<Subtask> {
+    if (isTauriRuntime()) return invoke('create_subtask', { taskId, title })
+    const db = readPreviewDb()
+    const item: Subtask = {
+      id: crypto.randomUUID(),
+      taskId,
+      title,
+      completed: false,
+      sortOrder: (db.subtasks ?? []).length + 1,
+    }
+    db.subtasks = [...(db.subtasks ?? []), item]
+    writePreviewDb(db)
+    return item
+  },
+  async toggleSubtask(id: string, completed: boolean): Promise<void> {
+    if (isTauriRuntime()) return invoke('toggle_subtask', { id, completed })
+    const db = readPreviewDb()
+    db.subtasks = (db.subtasks ?? []).map((s) => (s.id === id ? { ...s, completed } : s))
+    writePreviewDb(db)
+  },
+  async deleteSubtask(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('delete_subtask', { id })
+    const db = readPreviewDb()
+    db.subtasks = (db.subtasks ?? []).filter((s) => s.id !== id)
+    writePreviewDb(db)
+  },
+
+  // Persistent Opened PC Files
+  async listOpenedFiles(): Promise<OpenedFile[]> {
+    if (isTauriRuntime()) return invoke('list_opened_files')
+    return readPreviewDb().openedFiles ?? []
+  },
+  async recordOpenedFile(path: string, name: string, kind: string): Promise<OpenedFile> {
+    if (isTauriRuntime()) return invoke('record_opened_file', { path, name, kind })
+    const db = readPreviewDb()
+    const entry: OpenedFile = { path, name, kind, lastOpenedAt: new Date().toISOString() }
+    db.openedFiles = [entry, ...(db.openedFiles ?? []).filter((f) => f.path !== path)].slice(0, 30)
+    writePreviewDb(db)
+    return entry
+  },
+  async removeOpenedFile(path: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('remove_opened_file', { path })
+    const db = readPreviewDb()
+    db.openedFiles = (db.openedFiles ?? []).filter((f) => f.path !== path)
+    writePreviewDb(db)
+  },
 
   // Widgets & Sticky Windows
   async openStickyNote(noteId?: string): Promise<NoteItem> {
@@ -511,7 +583,11 @@ export const phourApi = {
       directory: false,
       multiple: false,
       title: 'Open Document in Phour',
-      filters: [{ name: 'Documents', extensions: ['docx', 'md', 'txt'] }],
+      filters: [
+        { name: 'All Supported', extensions: ['docx', 'md', 'txt', 'pdf', 'png', 'jpg', 'jpeg', 'webp'] },
+        { name: 'Documents', extensions: ['docx', 'md', 'txt', 'pdf'] },
+        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
+      ],
     })
     return typeof selected === 'string' ? selected : null
   },

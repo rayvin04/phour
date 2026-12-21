@@ -16,6 +16,7 @@ import type {
   MountedFolder,
   NavSection,
   NoteItem,
+  OpenedFile,
   ProfilesState,
   Task,
 } from '@/types/phour'
@@ -23,7 +24,7 @@ import { FilesView } from '@/views/FilesView'
 import { FocusView } from '@/views/FocusView'
 import { HabitsView } from '@/views/HabitsView'
 import { HomeView } from '@/views/HomeView'
-import { NotesView } from '@/views/NotesView'
+import { type ActiveExternalState, NotesView } from '@/views/NotesView'
 import { SettingsView } from '@/views/SettingsView'
 import { TasksView } from '@/views/TasksView'
 
@@ -86,16 +87,20 @@ function MainDesktopApp({
   const [habits, setHabits] = useState<Habit[]>([])
   const [sessions, setSessions] = useState<FocusSession[]>([])
   const [notes, setNotes] = useState<NoteItem[]>([])
+  const [openedFiles, setOpenedFiles] = useState<OpenedFile[]>([])
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
+  const [activeExternal, setActiveExternal] = useState<ActiveExternalState | null>(null)
   const [folders, setFolders] = useState<MountedFolder[]>([])
 
   const refreshAll = useCallback(async () => {
-    const [pState, tList, hList, fList, nList, mFolders] = await Promise.all([
+    const [pState, tList, hList, fList, nList, mFolders, oFiles] = await Promise.all([
       phourApi.getProfilesState(),
       phourApi.listTasks(),
       phourApi.listHabits(),
       phourApi.listFocusSessions(),
       phourApi.listNotes(),
       phourApi.listMountedFolders(),
+      phourApi.listOpenedFiles(),
     ])
     setProfilesState(pState)
     setTasks(tList)
@@ -103,6 +108,7 @@ function MainDesktopApp({
     setSessions(fList)
     setNotes(nList)
     setFolders(mFolders)
+    setOpenedFiles(oFiles)
   }, [])
 
   useEffect(() => {
@@ -326,6 +332,7 @@ function MainDesktopApp({
                   <FocusView
                     initialMinutes={focusMinutes}
                     sessions={sessions}
+                    openTasks={tasks.filter((t) => !t.archived && !t.completed)}
                     onCompleteSession={(dur, started) => void handleCompleteFocus(dur, started)}
                   />
                 )}
@@ -333,24 +340,33 @@ function MainDesktopApp({
                 {section === 'notes' && (
                   <NotesView
                     notes={notes}
-                    onCreateNote={async (ext) => {
+                    openedFiles={openedFiles}
+                    selectedNoteId={selectedNoteId}
+                    activeExternal={activeExternal}
+                    onSelectNoteId={setSelectedNoteId}
+                    onSetActiveExternal={setActiveExternal}
+                    onCreateNote={async (ext, folder) => {
                       const created = await phourApi.createNote({
                         title: 'Untitled note',
                         extension: ext,
+                        folder: folder || '',
                       })
                       setNotes(await phourApi.listNotes())
                       return created
                     }}
-                    onSaveNote={async (id, title, content) => {
-                      await phourApi.updateNote({ id, title, content })
+                    onSaveNote={async (id, patch) => {
+                      await phourApi.updateNote({ id, ...patch })
                       setNotes(await phourApi.listNotes())
                     }}
                     onDeleteNote={async (id) => {
                       await phourApi.deleteNote(id)
-                      setNotes(await phourApi.listNotes())
+                      const next = await phourApi.listNotes()
+                      setNotes(next)
+                      if (selectedNoteId === id) setSelectedNoteId(next[0]?.id ?? null)
                     }}
                     onPopSticky={(noteId) => void phourApi.openStickyNote(noteId)}
                     onNotesMutated={() => void phourApi.listNotes().then(setNotes)}
+                    onOpenedFilesChanged={() => void phourApi.listOpenedFiles().then(setOpenedFiles)}
                   />
                 )}
 

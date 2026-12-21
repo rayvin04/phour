@@ -47,7 +47,13 @@ export function Titlebar({
             }
             alt="Phour"
             draggable={false}
-            style={{ height: 18, width: 'auto', display: 'block', pointerEvents: 'none' }}
+            style={{
+              height: 22,
+              width: 'auto',
+              display: 'block',
+              pointerEvents: 'none',
+              filter: theme === 'dark' ? 'brightness(1.06)' : 'none',
+            }}
           />
         </div>
 

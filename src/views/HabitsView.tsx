@@ -1,4 +1,4 @@
-import { Check, Flame, Plus, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, ChevronUp, Flame, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { lastNDates, todayIso } from '@/lib/theme'
 import type { Habit } from '@/types/phour'
@@ -18,8 +18,10 @@ export function HabitsView({
 }: HabitsViewProps) {
   const [title, setTitle] = useState('')
   const [frequency, setFrequency] = useState<Habit['frequency']>('daily')
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const days = lastNDates(7)
+  const monthDays = lastNDates(28)
   const today = todayIso()
 
   const handleAdd = (e: React.FormEvent) => {
@@ -34,9 +36,9 @@ export function HabitsView({
       <div className="hero-banner">
         <div>
           <h1 className="pixel-heading">Habits</h1>
-          <p className="banner-sub">Weekly consistency, zero streak guilt</p>
+          <p className="banner-sub">Weekly consistency &amp; 28-day heatmap · zero streak guilt</p>
         </div>
-        <span className="pill">
+        <span className="pill" style={{ fontWeight: 600 }}>
           {habits.filter((h) => h.completedDates.includes(today)).length} / {habits.length} today
         </span>
       </div>
@@ -73,96 +75,153 @@ export function HabitsView({
       </form>
 
       <div className="stack" style={{ gap: 10 }}>
-        {habits.map((habit) => (
-          <div
-            key={habit.id}
-            className="card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 16,
-              padding: '14px 16px',
-            }}
-          >
-            <div style={{ minWidth: 180 }}>
-              <div style={{ fontSize: 14, fontWeight: 600 }}>{habit.title}</div>
-              <div className="row-meta" style={{ marginTop: 4 }}>
-                <span style={{ textTransform: 'capitalize' }}>{habit.frequency}</span>
-                <span>·</span>
-                <span style={{ color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  <Flame size={12} />
-                  <strong style={{ fontFamily: 'var(--font-pixel)', fontSize: 13 }}>
-                    {habit.streak}d
-                  </strong>
-                </span>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {days.map((d) => {
-                const checked = habit.completedDates.includes(d)
-                const label = new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {
-                  weekday: 'short',
-                })
-                const isToday = d === today
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => onToggleDate(habit.id, d)}
-                    title={d}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 5,
-                      padding: '6px 8px',
-                      borderRadius: 9,
-                      border: `1px solid ${
-                        checked
-                          ? 'var(--accent)'
-                          : isToday
-                            ? 'var(--border-strong)'
-                            : 'var(--border-subtle)'
-                      }`,
-                      background: checked ? 'var(--accent-soft)' : 'var(--bg-app)',
-                      cursor: 'pointer',
-                      minWidth: 42,
-                    }}
-                  >
-                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{label}</span>
-                    <span
-                      style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 99,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: checked ? 'var(--accent)' : 'transparent',
-                        border: checked ? 'none' : '1.5px solid var(--border-strong)',
-                        color: '#fff',
-                      }}
-                    >
-                      {checked && <Check size={11} strokeWidth={2.5} />}
-                    </span>
-                  </button>
-                )
-              })}
-
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onDeleteHabit(habit.id)}
-                aria-label="Delete habit"
-                style={{ marginLeft: 4, padding: '0 7px', color: 'var(--text-muted)' }}
+        {habits.map((habit) => {
+          const isExpanded = expandedId === habit.id
+          return (
+            <div key={habit.id} className="card" style={{ padding: '14px 16px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 16,
+                  flexWrap: 'wrap',
+                }}
               >
-                <Trash2 size={13} />
-              </button>
+                <div style={{ minWidth: 180 }}>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{habit.title}</div>
+                  <div className="row-meta" style={{ marginTop: 4 }}>
+                    <span style={{ textTransform: 'capitalize' }}>{habit.frequency}</span>
+                    <span>·</span>
+                    <span style={{ color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Flame size={12} />
+                      <strong style={{ fontFamily: 'var(--font-pixel)', fontSize: 12 }}>
+                        {habit.streak}d
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                  {days.map((d) => {
+                    const checked = habit.completedDates.includes(d)
+                    const label = new Date(`${d}T12:00:00`).toLocaleDateString(undefined, {
+                      weekday: 'short',
+                    })
+                    const isToday = d === today
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => onToggleDate(habit.id, d)}
+                        title={d}
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 5,
+                          padding: '6px 8px',
+                          borderRadius: 9,
+                          border: `1px solid ${
+                            checked
+                              ? 'var(--accent)'
+                              : isToday
+                                ? 'var(--border-strong)'
+                                : 'var(--border-subtle)'
+                          }`,
+                          background: checked ? 'var(--accent-soft)' : 'var(--bg-app)',
+                          cursor: 'pointer',
+                          minWidth: 42,
+                        }}
+                      >
+                        <span style={{ fontSize: 10.5, fontWeight: 500, color: 'var(--text-muted)' }}>
+                          {label}
+                        </span>
+                        <span
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 99,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            background: checked ? 'var(--accent)' : 'transparent',
+                            border: checked ? 'none' : '1.5px solid var(--border-strong)',
+                            color: '#fff',
+                          }}
+                        >
+                          {checked && <Check size={11} strokeWidth={2.5} />}
+                        </span>
+                      </button>
+                    )
+                  })}
+
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setExpandedId(isExpanded ? null : habit.id)}
+                    title="Expand 28-day calendar"
+                    style={{ marginLeft: 4, padding: '0 8px' }}
+                  >
+                    <CalendarDays size={13} />
+                    {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => onDeleteHabit(habit.id)}
+                    aria-label="Delete habit"
+                    style={{ padding: '0 7px', color: 'var(--text-muted)' }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div
+                  style={{
+                    marginTop: 14,
+                    paddingTop: 12,
+                    borderTop: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 8 }}>
+                    Last 28 days — click any day to toggle
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, minmax(0, 1fr))', gap: 6 }}>
+                    {monthDays.map((d) => {
+                      const checked = habit.completedDates.includes(d)
+                      const dayNum = d.slice(8)
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => onToggleDate(habit.id, d)}
+                          title={d}
+                          style={{
+                            height: 30,
+                            borderRadius: 7,
+                            border: `1px solid ${checked ? 'var(--accent)' : d === today ? 'var(--border-strong)' : 'var(--border-subtle)'}`,
+                            background: checked ? 'var(--accent)' : 'var(--bg-app)',
+                            color: checked ? '#ffffff' : 'var(--text-secondary)',
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            fontVariantNumeric: 'tabular-nums',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {dayNum}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        ))}
+          )
+        })}
 
         {habits.length === 0 && (
           <div className="empty-state">No habits yet. Start with one small daily ritual above.</div>

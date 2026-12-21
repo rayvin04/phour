@@ -1,7 +1,8 @@
 import { Check, Plus, Save, Search, Trash2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { phourApi } from '@/lib/phour-bridge'
 import { todayIso } from '@/lib/theme'
-import type { CreateTaskInput, Task, TaskPriority, UpdateTaskInput } from '@/types/phour'
+import type { CreateTaskInput, Subtask, Task, TaskPriority, UpdateTaskInput } from '@/types/phour'
 
 interface TasksViewProps {
   tasks: Task[]
@@ -20,6 +21,8 @@ export function TasksView({
 }: TasksViewProps) {
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
   const [tab, setTab] = useState<'all' | 'today' | 'open' | 'completed'>('all')
+  const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority>('all')
+  const [sortBy, setSortBy] = useState<'attention' | 'due' | 'newest'>('attention')
   const [search, setSearch] = useState('')
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [editTitle, setEditTitle] = useState('')
@@ -29,6 +32,16 @@ export function TasksView({
   const [editDueTime, setEditDueTime] = useState('')
   const [editNotes, setEditNotes] = useState('')
   const [savingDetail, setSavingDetail] = useState(false)
+  const [subtasks, setSubtasks] = useState<Subtask[]>([])
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('')
+
+  useEffect(() => {
+    if (!selectedTaskId) {
+      setSubtasks([])
+      return
+    }
+    void phourApi.listSubtasks(selectedTaskId).then(setSubtasks)
+  }, [selectedTaskId])
 
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<TaskPriority>('medium')
@@ -52,10 +65,12 @@ export function TasksView({
   }, [active, today])
 
   const filtered = useMemo(() => {
-    return active.filter((t) => {
+    const prioWeight: Record<TaskPriority, number> = { high: 3, medium: 2, low: 1 }
+    const list = active.filter((t) => {
       if (tab === 'today' && t.dueDate !== today) return false
       if (tab === 'open' && t.completed) return false
       if (tab === 'completed' && !t.completed) return false
+      if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false
       if (search.trim()) {
         const q = search.trim().toLowerCase()
         return (
@@ -65,7 +80,20 @@ export function TasksView({
       }
       return true
     })
-  }, [active, tab, search, today])
+    return [...list].sort((a, b) => {
+      if (sortBy === 'newest') return b.createdAt.localeCompare(a.createdAt)
+      if (sortBy === 'due') {
+        const ad = a.dueDate || '9999-12-31'
+        const bd = b.dueDate || '9999-12-31'
+        return ad.localeCompare(bd)
+      }
+      // attention: overdue/open high priority first
+      if (a.completed !== b.completed) return a.completed ? 1 : -1
+      const pDiff = prioWeight[b.priority] - prioWeight[a.priority]
+      if (pDiff !== 0) return pDiff
+      return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31')
+    })
+  }, [active, tab, priorityFilter, sortBy, search, today])
 
   const openList = filtered.filter((t) => !t.completed)
   const completedList = filtered.filter((t) => t.completed)
@@ -269,7 +297,7 @@ export function TasksView({
       </form>
 
       {/* Filter & Search Row */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div className="segmented">
           {(['all', 'today', 'open', 'completed'] as const).map((t) => (
             <button
@@ -284,24 +312,49 @@ export function TasksView({
           ))}
         </div>
 
-        <div style={{ position: 'relative', width: 240 }}>
-          <Search
-            size={14}
-            style={{
-              position: 'absolute',
-              left: 10,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-muted)',
-            }}
-          />
-          <input
-            className="input"
-            style={{ paddingLeft: 31, height: 32 }}
-            placeholder="Filter tasks..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <select
+            className="select"
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value as 'all' | TaskPriority)}
+            style={{ width: 120, height: 32, padding: '0 8px', fontSize: 12 }}
+          >
+            <option value="all">Any priority</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+
+          <select
+            className="select"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'attention' | 'due' | 'newest')}
+            style={{ width: 136, height: 32, padding: '0 8px', fontSize: 12 }}
+          >
+            <option value="attention">Sort: Attention</option>
+            <option value="due">Sort: Due date</option>
+            <option value="newest">Sort: Newest</option>
+          </select>
+
+          <div style={{ position: 'relative', width: 200 }}>
+            <Search
+              size={14}
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-muted)',
+              }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 31, height: 32 }}
+              placeholder="Filter tasks..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
         </div>
       </div>
 
@@ -400,6 +453,78 @@ export function TasksView({
             onChange={(e) => setEditNotes(e.target.value)}
             style={{ resize: 'vertical' }}
           />
+
+          {/* Subtasks Checklist */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Subtasks ({subtasks.filter((s) => s.completed).length}/{subtasks.length})
+            </div>
+            {subtasks.map((st) => (
+              <div key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className={`check-btn ${st.completed ? 'checked' : ''}`}
+                  style={{ width: 17, height: 17 }}
+                  onClick={async () => {
+                    await phourApi.toggleSubtask(st.id, !st.completed)
+                    setSubtasks((prev) =>
+                      prev.map((item) =>
+                        item.id === st.id ? { ...item, completed: !item.completed } : item,
+                      ),
+                    )
+                  }}
+                >
+                  {st.completed && <Check size={11} strokeWidth={2.5} />}
+                </button>
+                <span className={`row-title ${st.completed ? 'done' : ''}`} style={{ flex: 1, fontSize: 12.5 }}>
+                  {st.title}
+                </span>
+                <button
+                  type="button"
+                  className="win-btn"
+                  style={{ width: 24, height: 24 }}
+                  onClick={async () => {
+                    await phourApi.deleteSubtask(st.id)
+                    setSubtasks((prev) => prev.filter((item) => item.id !== st.id))
+                  }}
+                  aria-label="Delete subtask"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                className="input"
+                style={{ height: 30, fontSize: 12.5 }}
+                placeholder="Add a subtask step..."
+                value={newSubtaskTitle}
+                onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    if (!newSubtaskTitle.trim() || !selectedTaskId) return
+                    const created = await phourApi.createSubtask(selectedTaskId, newSubtaskTitle.trim())
+                    setSubtasks((prev) => [...prev, created])
+                    setNewSubtaskTitle('')
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  if (!newSubtaskTitle.trim() || !selectedTaskId) return
+                  const created = await phourApi.createSubtask(selectedTaskId, newSubtaskTitle.trim())
+                  setSubtasks((prev) => [...prev, created])
+                  setNewSubtaskTitle('')
+                }}
+              >
+                <Plus size={13} />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn btn-sm" onClick={() => setSelectedTaskId(null)}>

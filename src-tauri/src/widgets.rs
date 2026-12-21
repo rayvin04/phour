@@ -21,11 +21,9 @@ pub fn open_sticky_window(
 
     let (x, y, w, h, on_top) = match saved {
         Some(s) => (s.x, s.y, s.width.max(240.0), s.height.max(220.0), s.always_on_top),
-        None => (140.0, 140.0, 310.0, 330.0, true),
+        None => (160.0, 140.0, 310.0, 340.0, true),
     };
 
-    // Use URL hash fragments (not ?query) so Tauri v2's embedded Windows asset
-    // resolver always serves index.html cleanly instead of a blank 404 page.
     let url = format!("index.html#surface=sticky&noteId={}", note_id);
     WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title("Phour Sticky")
@@ -35,6 +33,8 @@ pub fn open_sticky_window(
         .decorations(false)
         .shadow(true)
         .always_on_top(on_top)
+        .focused(true)
+        .visible(true)
         .skip_taskbar(true)
         .resizable(true)
         .build()
@@ -44,20 +44,24 @@ pub fn open_sticky_window(
 }
 
 pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String> {
-    let (label, title, url, width, height) = match kind {
+    let (label, title, url, width, height, pos_x, pos_y) = match kind {
         "todo" => (
             "widget-todo",
             "Phour — Today",
             "index.html#surface=widget-todo",
             340.0,
             420.0,
+            920.0,
+            84.0,
         ),
         "habits" => (
             "widget-habits",
             "Phour — Habits",
             "index.html#surface=widget-habits",
-            330.0,
             340.0,
+            350.0,
+            920.0,
+            524.0,
         ),
         _ => return Err(format!("Unknown widget type: {}", kind)),
     };
@@ -69,6 +73,8 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
             return Ok(false);
         } else {
             let _ = win.show();
+            let _ = win.unminimize();
+            let _ = win.set_always_on_top(true);
             let _ = win.set_focus();
             return Ok(true);
         }
@@ -78,9 +84,12 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
         .title(title)
         .inner_size(width, height)
         .min_inner_size(280.0, 260.0)
+        .position(pos_x, pos_y)
         .decorations(false)
         .shadow(true)
-        .always_on_top(false)
+        .always_on_top(true)
+        .focused(true)
+        .visible(true)
         .skip_taskbar(true)
         .resizable(true)
         .build()

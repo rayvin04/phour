@@ -1,10 +1,12 @@
-import { Pause, Play, RotateCcw } from 'lucide-react'
+import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { FocusSession } from '@/types/phour'
+import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
+import type { FocusSession, Task } from '@/types/phour'
 
 interface FocusViewProps {
   initialMinutes: number
   sessions: FocusSession[]
+  openTasks: Task[]
   onCompleteSession: (durationSeconds: number, startedAt: string) => void
 }
 
@@ -32,14 +34,32 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 export function FocusView({
   initialMinutes,
   sessions,
+  openTasks,
   onCompleteSession,
 }: FocusViewProps) {
   const [minutes, setMinutes] = useState(initialMinutes)
   const [secondsLeft, setSecondsLeft] = useState(initialMinutes * 60)
   const [running, setRunning] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [ambient, setAmbient] = useState<AmbientKind>('off')
+  const [linkedTaskId, setLinkedTaskId] = useState<string>('')
   const startedAtRef = useRef<string | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      setAmbientSound('off')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (running && soundEnabled && ambient !== 'off') {
+      setAmbientSound(ambient, 0.25)
+    } else {
+      setAmbientSound('off')
+    }
+  }, [running, soundEnabled, ambient])
 
   useEffect(() => {
     setMinutes(initialMinutes)
@@ -55,6 +75,7 @@ export function FocusView({
           window.clearInterval(timer)
           setRunning(false)
           if (startedAtRef.current) {
+            if (soundEnabled) playChime('complete')
             onCompleteSession(minutes * 60, startedAtRef.current)
             startedAtRef.current = null
           }
@@ -96,6 +117,7 @@ export function FocusView({
       setSecondsLeft(minutes * 60)
       startedAtRef.current = new Date().toISOString()
     }
+    if (soundEnabled) playChime(running ? 'pause' : 'start')
     setRunning((r) => !r)
   }
 
@@ -275,6 +297,57 @@ export function FocusView({
             <RotateCcw size={15} />
             <span>Reset</span>
           </button>
+        </div>
+
+        {/* Linked Task + Offline Ambient Sound Controls */}
+        <div
+          style={{
+            width: '100%',
+            maxWidth: 460,
+            paddingTop: 14,
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <select
+            className="select"
+            value={linkedTaskId}
+            onChange={(e) => setLinkedTaskId(e.target.value)}
+            style={{ fontSize: 12.5 }}
+          >
+            <option value="">Focusing on: Free deep work session</option>
+            {openTasks.map((t) => (
+              <option key={t.id} value={t.id}>
+                Task: {t.title}
+              </option>
+            ))}
+          </select>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setSoundEnabled((s) => !s)}
+            >
+              {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+              <span>{soundEnabled ? 'Sound on' : 'Muted'}</span>
+            </button>
+            <div className="segmented">
+              {(['off', 'rain', 'brown'] as AmbientKind[]).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={ambient === kind ? 'active' : ''}
+                  onClick={() => setAmbient(kind)}
+                  style={{ textTransform: 'capitalize' }}
+                >
+                  {kind === 'brown' ? 'Brown noise' : kind}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 

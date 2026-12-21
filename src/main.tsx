@@ -2,8 +2,12 @@ import { Component, type ErrorInfo, type ReactNode, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { phourApi } from './lib/phour-bridge'
+import { applyTheme } from './lib/theme'
 import './styles/tokens.css'
 import './styles/app.css'
+
+// Set default theme immediately before first React paint to prevent logo/surface flash
+applyTheme('dark', 'violet')
 
 interface ErrorBoundaryState {
   hasError: boolean

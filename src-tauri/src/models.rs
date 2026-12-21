@@ -141,6 +141,8 @@ pub struct NoteItem {
     pub content: String,
     pub excerpt: String,
     pub color: String,
+    pub folder: String,
+    pub pinned: bool,
     pub is_sticky: bool,
     pub updated_at: String,
 }
@@ -152,6 +154,8 @@ pub struct CreateNoteInput {
     pub content: Option<String>,
     pub extension: Option<String>,
     pub color: Option<String>,
+    pub folder: Option<String>,
+    pub pinned: Option<bool>,
     pub is_sticky: Option<bool>,
 }
 
@@ -162,7 +166,28 @@ pub struct UpdateNoteInput {
     pub title: Option<String>,
     pub content: Option<String>,
     pub color: Option<String>,
+    pub folder: Option<String>,
+    pub pinned: Option<bool>,
     pub is_sticky: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subtask {
+    pub id: String,
+    pub task_id: String,
+    pub title: String,
+    pub completed: bool,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedFile {
+    pub path: String,
+    pub name: String,
+    pub kind: String, // "docx" | "md" | "txt" | "pdf" | "image"
+    pub last_opened_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

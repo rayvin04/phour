@@ -1,7 +1,7 @@
 use crate::models::{
     AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
-    FocusSession, Habit, MountedFolder, NoteItem, Profile, ProfilesState, StickyWindowState,
-    SyncLink, Task, UpdateNoteInput, UpdateTaskInput,
+    FocusSession, Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState,
+    StickyWindowState, Subtask, SyncLink, Task, UpdateNoteInput, UpdateTaskInput,
 };
 use chrono::{NaiveDate, Utc};
 use directories::UserDirs;
@@ -167,9 +167,26 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
             file_path TEXT NOT NULL UNIQUE,
             extension TEXT NOT NULL DEFAULT 'md',
             color TEXT NOT NULL DEFAULT 'default',
+            folder TEXT NOT NULL DEFAULT '',
+            pinned INTEGER NOT NULL DEFAULT 0,
             is_sticky INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL,
             deleted_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS subtasks (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            sort_order INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS opened_files (
+            path TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            last_opened_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS sticky_windows (
@@ -208,6 +225,9 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
         ",
     )
     .map_err(|e| format!("Failed migrating SQLite schema: {}", e))?;
+    // Safe additive migrations for existing local v0.1 databases
+    let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN folder TEXT NOT NULL DEFAULT ''", []);
+    let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
     Ok(conn)
 }
 
@@ -229,6 +249,8 @@ fn seed_starter_vault(conn: &Connection, vault_path: &Path) -> Result<(), String
             content: Some(welcome_content.to_string()),
             extension: Some("md".to_string()),
             color: Some("default".to_string()),
+            folder: Some(String::new()),
+            pinned: Some(true),
             is_sticky: Some(false),
         },
     );
@@ -774,10 +796,10 @@ pub fn list_notes(conn: &Connection, vault_path: &Path) -> Result<Vec<NoteItem>,
     sync_vault_files_to_index(conn, vault_path)?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, remote_id, title, file_name, file_path, extension, color, is_sticky, updated_at
+            "SELECT id, remote_id, title, file_name, file_path, extension, color, folder, pinned, is_sticky, updated_at
              FROM notes_index
              WHERE deleted_at IS NULL
-             ORDER BY updated_at DESC",
+             ORDER BY pinned DESC, updated_at DESC",
         )
         .map_err(|e| e.to_string())?;
 
@@ -791,15 +813,17 @@ pub fn list_notes(conn: &Connection, vault_path: &Path) -> Result<Vec<NoteItem>,
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
                 row.get::<_, String>(6)?,
-                row.get::<_, i64>(7)? != 0,
-                row.get::<_, String>(8)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, i64>(8)? != 0,
+                row.get::<_, i64>(9)? != 0,
+                row.get::<_, String>(10)?,
             ))
         })
         .map_err(|e| e.to_string())?;
 
     let mut result = Vec::new();
     for row in rows {
-        let (id, remote_id, title, file_name, file_path, extension, color, is_sticky, updated_at) =
+        let (id, remote_id, title, file_name, file_path, extension, color, folder, pinned, is_sticky, updated_at) =
             row.map_err(|e| e.to_string())?;
         if !Path::new(&file_path).exists() {
             continue;
@@ -816,6 +840,8 @@ pub fn list_notes(conn: &Connection, vault_path: &Path) -> Result<Vec<NoteItem>,
             content,
             excerpt,
             color,
+            folder,
+            pinned,
             is_sticky,
             updated_at,
         });
@@ -826,7 +852,7 @@ pub fn list_notes(conn: &Connection, vault_path: &Path) -> Result<Vec<NoteItem>,
 pub fn get_note(conn: &Connection, id: &str) -> Result<NoteItem, String> {
     let row = conn
         .query_row(
-            "SELECT id, remote_id, title, file_name, file_path, extension, color, is_sticky, updated_at
+            "SELECT id, remote_id, title, file_name, file_path, extension, color, folder, pinned, is_sticky, updated_at
              FROM notes_index WHERE id = ?1 AND deleted_at IS NULL",
             params![id],
             |r| {
@@ -838,8 +864,10 @@ pub fn get_note(conn: &Connection, id: &str) -> Result<NoteItem, String> {
                     r.get::<_, String>(4)?,
                     r.get::<_, String>(5)?,
                     r.get::<_, String>(6)?,
-                    r.get::<_, i64>(7)? != 0,
-                    r.get::<_, String>(8)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, i64>(8)? != 0,
+                    r.get::<_, i64>(9)? != 0,
+                    r.get::<_, String>(10)?,
                 ))
             },
         )
@@ -857,8 +885,10 @@ pub fn get_note(conn: &Connection, id: &str) -> Result<NoteItem, String> {
         content,
         excerpt,
         color: row.6,
-        is_sticky: row.7,
-        updated_at: row.8,
+        folder: row.7,
+        pinned: row.8,
+        is_sticky: row.9,
+        updated_at: row.10,
     })
 }
 
@@ -877,6 +907,8 @@ pub fn create_note(
         _ => "md".to_string(),
     };
     let is_sticky = input.is_sticky.unwrap_or(false);
+    let pinned = input.pinned.unwrap_or(false);
+    let folder_name = input.folder.unwrap_or_default().trim().to_string();
     let color = input.color.unwrap_or_else(|| {
         if is_sticky {
             "amber".to_string()
@@ -908,8 +940,8 @@ pub fn create_note(
     let now = now_iso();
 
     conn.execute(
-        "INSERT INTO notes_index (id, title, file_name, file_path, extension, color, is_sticky, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO notes_index (id, title, file_name, file_path, extension, color, folder, pinned, is_sticky, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             id,
             title,
@@ -917,6 +949,8 @@ pub fn create_note(
             file_path,
             ext,
             color,
+            folder_name,
+            if pinned { 1 } else { 0 },
             if is_sticky { 1 } else { 0 },
             now
         ],
@@ -933,6 +967,8 @@ pub fn create_note(
         excerpt: build_excerpt(&content),
         content,
         color,
+        folder: folder_name,
+        pinned,
         is_sticky,
         updated_at: now,
     })
@@ -956,17 +992,25 @@ pub fn update_note(conn: &Connection, input: UpdateNoteInput) -> Result<NoteItem
     if let Some(color) = input.color {
         note.color = color;
     }
+    if let Some(folder) = input.folder {
+        note.folder = folder.trim().to_string();
+    }
+    if let Some(pinned) = input.pinned {
+        note.pinned = pinned;
+    }
     if let Some(is_sticky) = input.is_sticky {
         note.is_sticky = is_sticky;
     }
 
     note.updated_at = now_iso();
     conn.execute(
-        "UPDATE notes_index SET title = ?2, color = ?3, is_sticky = ?4, updated_at = ?5 WHERE id = ?1",
+        "UPDATE notes_index SET title = ?2, color = ?3, folder = ?4, pinned = ?5, is_sticky = ?6, updated_at = ?7 WHERE id = ?1",
         params![
             note.id,
             note.title,
             note.color,
+            note.folder,
+            if note.pinned { 1 } else { 0 },
             if note.is_sticky { 1 } else { 0 },
             note.updated_at
         ],
@@ -1430,6 +1474,8 @@ pub fn upsert_note_from_remote(
                 content: Some(content.to_string()),
                 extension: Some("md".to_string()),
                 color: Some(color.to_string()),
+                folder: Some(String::new()),
+                pinned: Some(false),
                 is_sticky: Some(is_sticky),
             },
         )?;
@@ -1439,6 +1485,124 @@ pub fn upsert_note_from_remote(
         )
         .map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Subtasks & Persistent Opened PC Files
+// ---------------------------------------------------------------------------
+
+pub fn list_subtasks(conn: &Connection, task_id: &str) -> Result<Vec<Subtask>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, task_id, title, completed, sort_order
+             FROM subtasks WHERE task_id = ?1 ORDER BY sort_order ASC, id ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![task_id], |r| {
+            Ok(Subtask {
+                id: r.get(0)?,
+                task_id: r.get(1)?,
+                title: r.get(2)?,
+                completed: r.get::<_, i64>(3)? != 0,
+                sort_order: r.get(4)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for item in rows {
+        out.push(item.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub fn create_subtask(conn: &Connection, task_id: &str, title: &str) -> Result<Subtask, String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err("Subtask title cannot be empty".to_string());
+    }
+    let id = Uuid::new_v4().to_string();
+    let next_order: i64 = conn
+        .query_row(
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM subtasks WHERE task_id = ?1",
+            params![task_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(1);
+    conn.execute(
+        "INSERT INTO subtasks (id, task_id, title, completed, sort_order) VALUES (?1, ?2, ?3, 0, ?4)",
+        params![id, task_id, trimmed, next_order],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Subtask {
+        id,
+        task_id: task_id.to_string(),
+        title: trimmed.to_string(),
+        completed: false,
+        sort_order: next_order,
+    })
+}
+
+pub fn toggle_subtask(conn: &Connection, id: &str, completed: bool) -> Result<(), String> {
+    conn.execute(
+        "UPDATE subtasks SET completed = ?2 WHERE id = ?1",
+        params![id, if completed { 1 } else { 0 }],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn delete_subtask(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM subtasks WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn list_opened_files(conn: &Connection) -> Result<Vec<OpenedFile>, String> {
+    let mut stmt = conn
+        .prepare("SELECT path, name, kind, last_opened_at FROM opened_files ORDER BY last_opened_at DESC LIMIT 30")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(OpenedFile {
+                path: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                last_opened_at: r.get(3)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for item in rows {
+        let entry = item.map_err(|e| e.to_string())?;
+        if Path::new(&entry.path).exists() {
+            out.push(entry);
+        }
+    }
+    Ok(out)
+}
+
+pub fn record_opened_file(conn: &Connection, path: &str, name: &str, kind: &str) -> Result<OpenedFile, String> {
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO opened_files (path, name, kind, last_opened_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(path) DO UPDATE SET name = excluded.name, kind = excluded.kind, last_opened_at = excluded.last_opened_at",
+        params![path, name, kind, now],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(OpenedFile {
+        path: path.to_string(),
+        name: name.to_string(),
+        kind: kind.to_string(),
+        last_opened_at: now,
+    })
+}
+
+pub fn remove_opened_file(conn: &Connection, path: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM opened_files WHERE path = ?1", params![path])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 

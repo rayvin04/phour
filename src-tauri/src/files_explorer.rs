@@ -80,3 +80,50 @@ pub fn read_text_file(file_path: &str) -> Result<String, String> {
 pub fn write_text_file(file_path: &str, content: &str) -> Result<(), String> {
     fs::write(Path::new(file_path), content).map_err(|e| format!("Failed saving file: {}", e))
 }
+
+pub fn read_file_data_url(file_path: &str) -> Result<String, String> {
+    let path = Path::new(file_path);
+    let meta = fs::metadata(path).map_err(|e| format!("Cannot access file: {}", e))?;
+    if meta.len() > 10 * 1024 * 1024 {
+        return Err("File is larger than 10 MB; open it in an external app instead.".to_string());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        _ => return Err(format!("Inline preview is not supported for .{} files", ext)),
+    };
+    let bytes = fs::read(path).map_err(|e| format!("Failed reading file: {}", e))?;
+    Ok(format!("data:{};base64,{}", mime, encode_base64(&bytes)))
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[b2 & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}

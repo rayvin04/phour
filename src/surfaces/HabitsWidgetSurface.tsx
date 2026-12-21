@@ -6,7 +6,7 @@ import type { Habit } from '@/types/phour'
 
 export function HabitsWidgetSurface() {
   const [habits, setHabits] = useState<Habit[]>([])
-  const [pinned, setPinned] = useState(false)
+  const [pinned, setPinned] = useState(true)
   const today = todayIso()
 
   const refresh = async () => {

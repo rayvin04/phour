@@ -35,6 +35,7 @@ export function FilesView({
   const [editingContent, setEditingContent] = useState('')
   const [dirty, setDirty] = useState(false)
   const [docxDoc, setDocxDoc] = useState<DocxDocument | null>(null)
+  const [binaryPreview, setBinaryPreview] = useState<{ name: string; path: string; kind: 'pdf' | 'image'; dataUrl: string } | null>(null)
 
   const loadDir = async (path: string, pushHistory = false) => {
     setError(null)
@@ -71,6 +72,7 @@ export function FilesView({
     if (entry.isDir) {
       setEditingPath(null)
       setDocxDoc(null)
+      setBinaryPreview(null)
       await loadDir(entry.path, true)
       return
     }
@@ -78,7 +80,24 @@ export function FilesView({
       try {
         const doc = await phourApi.readDocx(entry.path)
         setEditingPath(null)
+        setBinaryPreview(null)
         setDocxDoc(doc)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
+      return
+    }
+    if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf'].includes(entry.extension)) {
+      try {
+        const dataUrl = await phourApi.readFileDataUrl(entry.path)
+        setEditingPath(null)
+        setDocxDoc(null)
+        setBinaryPreview({
+          name: entry.name,
+          path: entry.path,
+          kind: entry.extension === 'pdf' ? 'pdf' : 'image',
+          dataUrl,
+        })
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
       }
@@ -88,6 +107,7 @@ export function FilesView({
       try {
         const text = await phourApi.readExternalTextFile(entry.path)
         setDocxDoc(null)
+        setBinaryPreview(null)
         setEditingPath(entry.path)
         setEditingContent(text)
         setDirty(false)
@@ -279,6 +299,40 @@ export function FilesView({
                   </p>
                 ))}
               </div>
+            </div>
+          ) : binaryPreview ? (
+            <div className="stack" style={{ gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <strong>{binaryPreview.name}</strong>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button type="button" className="btn btn-sm" onClick={() => setBinaryPreview(null)}>
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => void phourApi.openInOs(binaryPreview.path)}
+                  >
+                    <ExternalLink size={13} />
+                    <span>Open app</span>
+                  </button>
+                </div>
+              </div>
+              {binaryPreview.kind === 'image' ? (
+                <div style={{ display: 'grid', placeItems: 'center', padding: 10 }}>
+                  <img
+                    src={binaryPreview.dataUrl}
+                    alt={binaryPreview.name}
+                    style={{ maxWidth: '100%', maxHeight: 440, borderRadius: 10, border: '1px solid var(--border-subtle)' }}
+                  />
+                </div>
+              ) : (
+                <iframe
+                  src={binaryPreview.dataUrl}
+                  title={binaryPreview.name}
+                  style={{ width: '100%', height: 460, border: '1px solid var(--border-subtle)', borderRadius: 10 }}
+                />
+              )}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

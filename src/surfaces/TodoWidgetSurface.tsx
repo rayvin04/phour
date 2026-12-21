@@ -7,7 +7,7 @@ import type { Task } from '@/types/phour'
 export function TodoWidgetSurface() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [quickTitle, setQuickTitle] = useState('')
-  const [pinned, setPinned] = useState(false)
+  const [pinned, setPinned] = useState(true)
 
   const refresh = async () => {
     const all = await phourApi.listTasks()

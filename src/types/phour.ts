@@ -95,8 +95,25 @@ export interface NoteItem {
   content: string
   excerpt: string
   color: string
+  folder: string
+  pinned: boolean
   isSticky: boolean
   updatedAt: string
+}
+
+export interface Subtask {
+  id: string
+  taskId: string
+  title: string
+  completed: boolean
+  sortOrder: number
+}
+
+export interface OpenedFile {
+  path: string
+  name: string
+  kind: 'docx' | 'md' | 'txt' | 'pdf' | 'image' | string
+  lastOpenedAt: string
 }
 
 export interface StickyWindowState {

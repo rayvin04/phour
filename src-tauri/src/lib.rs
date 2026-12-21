@@ -8,9 +8,9 @@ mod widgets;
 
 use models::{
     AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
-    DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, Profile, ProfilesState,
-    RemoteWorkspace, StickyWindowState, SyncDiffSummary, SyncLink, Task, UpdateNoteInput,
-    UpdateTaskInput,
+    DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile,
+    ProfilesState, RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task,
+    UpdateNoteInput, UpdateTaskInput,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -286,6 +286,8 @@ fn import_docx_as_note(
             content: Some(doc.markdown),
             extension: Some("md".to_string()),
             color: Some("default".to_string()),
+            folder: Some(String::new()),
+            pinned: Some(false),
             is_sticky: Some(false),
         },
     )?;
@@ -342,6 +344,86 @@ fn write_external_text_file(file_path: String, content: String) -> Result<(), St
     files_explorer::write_text_file(&file_path, &content)
 }
 
+#[tauri::command]
+fn read_file_data_url(file_path: String) -> Result<String, String> {
+    files_explorer::read_file_data_url(&file_path)
+}
+
+#[tauri::command]
+fn list_subtasks(state: State<AppState>, task_id: String) -> Result<Vec<Subtask>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_subtasks(&conn, &task_id)
+}
+
+#[tauri::command]
+fn create_subtask(
+    app: AppHandle,
+    state: State<AppState>,
+    task_id: String,
+    title: String,
+) -> Result<Subtask, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let item = storage::create_subtask(&conn, &task_id, &title)?;
+    widgets::broadcast_data_change(&app, "tasks");
+    Ok(item)
+}
+
+#[tauri::command]
+fn toggle_subtask(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    completed: bool,
+) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::toggle_subtask(&conn, &id, completed)?;
+    widgets::broadcast_data_change(&app, "tasks");
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_subtask(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::delete_subtask(&conn, &id)?;
+    widgets::broadcast_data_change(&app, "tasks");
+    Ok(())
+}
+
+#[tauri::command]
+fn list_opened_files(state: State<AppState>) -> Result<Vec<OpenedFile>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_opened_files(&conn)
+}
+
+#[tauri::command]
+fn record_opened_file(
+    app: AppHandle,
+    state: State<AppState>,
+    path: String,
+    name: String,
+    kind: String,
+) -> Result<OpenedFile, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let item = storage::record_opened_file(&conn, &path, &name, &kind)?;
+    widgets::broadcast_data_change(&app, "files");
+    Ok(item)
+}
+
+#[tauri::command]
+fn remove_opened_file(app: AppHandle, state: State<AppState>, path: String) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::remove_opened_file(&conn, &path)?;
+    widgets::broadcast_data_change(&app, "files");
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Floating Widgets & Sticky Note Window Commands
 // ---------------------------------------------------------------------------
@@ -365,6 +447,8 @@ fn open_sticky_note(
                 content: Some(String::new()),
                 extension: Some("md".to_string()),
                 color: Some("amber".to_string()),
+                folder: Some(String::new()),
+                pinned: Some(false),
                 is_sticky: Some(true),
             },
         )?,
@@ -682,6 +766,14 @@ pub fn run() {
             list_directory,
             read_external_text_file,
             write_external_text_file,
+            read_file_data_url,
+            list_subtasks,
+            create_subtask,
+            toggle_subtask,
+            delete_subtask,
+            list_opened_files,
+            record_opened_file,
+            remove_opened_file,
             open_sticky_note,
             save_sticky_window_state,
             toggle_widget,
@@ -715,6 +807,8 @@ fn spawn_quick_sticky(app: &AppHandle) -> Result<(), String> {
             content: Some(String::new()),
             extension: Some("md".to_string()),
             color: Some("amber".to_string()),
+            folder: Some(String::new()),
+            pinned: Some(false),
             is_sticky: Some(true),
         },
     )?;
