@@ -274,8 +274,9 @@
 .pixel-heading {
   margin: 0;
   font-family: var(--font-pixel);
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 400;
+  line-height: 1.4;
   letter-spacing: 0.01em;
   color: var(--text-primary);
 }
@@ -352,8 +353,8 @@
 
 .stat-tile-value {
   font-family: var(--font-pixel);
-  font-size: 28px;
-  line-height: 1;
+  font-size: 24px;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -528,15 +529,15 @@
 /* Focus Runway Clock */
 .pixel-clock {
   font-family: var(--font-pixel);
-  font-size: 44px;
-  line-height: 1.05;
+  font-size: 32px;
+  line-height: 1.15;
   color: var(--cyan);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
 }
 
 .pixel-clock-lg {
-  font-size: 64px;
+  font-size: 46px;
 }
 
 /* Notes & Files Split Layout */

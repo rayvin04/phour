@@ -1,0 +1,65 @@
+name: Release Windows Desktop App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Build Windows installer (.exe & .msi) and publish GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Phour ${{ github.ref_name }} (Windows)'
+          releaseBody: |
+            ## Phour Desktop — Windows (x64)
+
+            > **Platform availability:** This release is for **Windows 10 / 11 (64-bit)**.
+            > macOS (`.dmg`) is planned for **v1.5**, and Android / iOS for **v2.0**.
+
+            ### How to install on Windows
+            1. Download **`Phour_*_x64-setup.exe`** (recommended) or **`Phour_*_x64_en-US.msi`** from **Assets** below.
+            2. Run the installer *(if Windows SmartScreen appears because the preview build is unsigned, click **More info → Run anyway**)*.
+            3. Launch **Phour** — everything runs 100% locally on your PC with zero account required.
+
+            ### Included in this build
+            - Offline multi-profile local vault (`.md` & `.txt` notes + embedded SQLite `phour.db`)
+            - Home, Tasks (Board & List), Habits, and Focus Runway timer
+            - Pure-Rust `.docx` Word document reader + 1-click *Import as `.md`*
+            - Local PC folder explorer (`Files`)
+            - Floating Windows Sticky Notes (`Ctrl+Alt+N`), Today Widget, Habits Widget & System Tray
+          releaseDraft: false
+          prerelease: true

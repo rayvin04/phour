@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/cover.jpg" alt="Phour — Local-first desktop workspace" width="100%" />
+<img src="./assets/cover.jpg" alt="Phour — Local-first desktop workspace for Windows" width="100%" />
 
 <br />
 <br />
@@ -12,27 +12,41 @@
 Tasks, habits, focus sessions, plain-file notes (`.md` / `.txt` / `.docx`), local PC folders, and floating desktop widgets — stored privately on your machine, with optional explicit sync to [Phour Web](https://phour.r4yv.tech).
 
 <p>
-  <a href="./LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-6D4AFF?style=for-the-badge" alt="MIT License" />
+  <a href="https://github.com/rayvin04/phour/releases">
+    <img src="https://img.shields.io/github/v/release/rayvin04/phour?include_prereleases&style=for-the-badge&label=Download%20Windows&color=6D4AFF" alt="Download Windows Release" />
   </a>
-  <img src="https://img.shields.io/badge/Built%20with-Rust%20%2B%20Tauri%20v2-18181B?style=for-the-badge&logo=tauri&logoColor=24C8D8" alt="Rust + Tauri v2" />
-  <img src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-18181B?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React + TypeScript" />
-  <img src="https://img.shields.io/badge/Platform-Windows%2011-18181B?style=for-the-badge&logo=windows11&logoColor=0078D4" alt="Windows 11" />
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-171E2B?style=for-the-badge" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/Built%20with-Rust%20%2B%20Tauri%20v2-171E2B?style=for-the-badge&logo=tauri&logoColor=24C8D8" alt="Rust + Tauri v2" />
+  <img src="https://img.shields.io/badge/UI-React%20%2B%20TypeScript-171E2B?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React + TypeScript" />
   <img src="https://img.shields.io/badge/Storage-100%25%20Local--First-059669?style=for-the-badge" alt="100% Local-First" />
   <a href="https://github.com/rayvin04/phour-web">
-    <img src="https://img.shields.io/badge/Companion-phour--web-6D4AFF?style=for-the-badge" alt="Phour Web Companion" />
+    <img src="https://img.shields.io/badge/Cloud%20Companion-phour--web-363047?style=for-the-badge" alt="Phour Web Companion" />
   </a>
 </p>
 
-[Features](#-features) · [Local-First Architecture](#-local-first-architecture) · [Widgets & Stickies](#-windows-widgets--sticky-notes) · [Phour Web Sync](#-optional-phour-web-sync) · [Development](#-development) · [Roadmap](#-roadmap)
+[Download & Platforms](#-download--platforms) · [Features](#-features) · [Local-First Architecture](#-local-first-architecture) · [Widgets & Stickies](#-windows-widgets--sticky-notes) · [Phour Web Sync](#-optional-phour-web-sync) · [Development](#-development)
 
 </div>
 
 ---
 
+## 📦 Download & Platforms
+
+| Platform | Status | Download |
+| :--- | :--- | :--- |
+| **Windows 10 / 11 (64-bit)** | **Available (Early Preview)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
+| **macOS (Apple Silicon / Intel)** | Planned (**v1.5**) | Coming after Windows v1 stabilizes |
+| **Android & iOS** | Planned (**v2.0**) | Companion mobile app sharing the same sync protocol |
+
+> **Windows SmartScreen note:** Early open-source preview installers aren't code-signed yet. If Windows shows *"Windows protected your PC"*, click **More info → Run anyway** (or build directly from source below).
+
+---
+
 ## Why Phour Desktop?
 
-Most productivity apps lock your notes and tasks behind cloud accounts, subscriptions, and slow Electron wrappers. **Phour** takes the opposite approach:
+Most productivity apps lock your notes and tasks behind cloud accounts, subscriptions, and heavy Electron wrappers. **Phour** takes the opposite approach:
 
 - **Your files stay on your machine.** Notes live as real `.md` and `.txt` files inside a folder you choose; tasks, habits, and focus sessions live in a tiny local SQLite file (`phour.db`). Zero accounts required.
 - **Rust-powered speed.** Built on **Tauri v2 + Rust**, keeping the installer lightweight (~10–15 MB) and background RAM low enough to leave desktop widgets and sticky notes running all day.
@@ -46,9 +60,9 @@ Most productivity apps lock your notes and tasks behind cloud accounts, subscrip
 | Module | What it does |
 | :--- | :--- |
 | **Home** | Calm daily command center — Today's task progress, open/done pixel counters, Runway focus launcher, and daily habit check-ins. |
-| **Tasks** | Fast local Kanban & List views with priorities, due dates, tags, instant search, and zero network latency. |
+| **Tasks** | Fast local Board & List views with priorities, due dates, instant search, and zero network latency. |
 | **Habits** | Daily & weekly habit tracking with live pixel streak counters and zero streak guilt. |
-| **Focus** | Signature cyan pixel **Runway** countdown timer with curved `ArcPicker` duration selector and session history. |
+| **Focus** | Signature cyan pixel **Runway** countdown timer (`Press Start 2P`) with duration scrubber and local session history. |
 | **Notes** | Native live editor for local `.md` & `.txt` files, built-in Rust `.docx` reader (with 1-click *Import as `.md`* & *Open in Word*), and instant pop-out to Sticky Notes. |
 | **Files** | Mount and pin real folders from your computer as a clean project workspace GUI — never uploaded to the cloud. |
 | **Local Profiles** | Create unlimited independent offline profiles (`Personal`, `Work`, `School`) with zero cloud or Google sign-in required. |
@@ -99,8 +113,9 @@ Phour Desktop works **100% offline forever**. If you also use [Phour Web](https:
 
 - **Desktop Core:** [Rust](https://www.rust-lang.org/) + [Tauri v2](https://v2.tauri.app/)
 - **Local Database:** Embedded SQLite via [`rusqlite`](https://github.com/rusqlite/rusqlite) (bundled, zero external dependencies)
-- **Filesystem & Docs:** Native file watching (`notify`) + pure-Rust `.docx` reader (`zip` + `quick-xml`)
+- **Filesystem & Docs:** Native file browsing + pure-Rust `.docx` reader (`zip` + `quick-xml`)
 - **Frontend UI:** React 19 + TypeScript + Vite + Motion + Lucide Icons
+- **Typography & Palette:** `Geist`, `Press Start 2P`, `IBM Plex Mono` · Midnight `#0B1018`, Ink Navy `#171E2B`, Dark Plum `#363047`, Muted Orchid `#A18CBF`, Warm Ivory `#F1EEE8`
 - **Secure Token Storage:** Windows Credential Manager (`keyring`)
 
 ---
@@ -134,12 +149,9 @@ pnpm tauri:build
 
 ## 🗺️ Roadmap
 
-- [x] Architecture blueprint, hybrid vault model & open-source repository setup
-- [ ] **v0.1 (Windows Core):** Frameless Windows 11 shell, local multi-profile SQLite + `.md`/`.txt` Vault, Home, Tasks, Habits & Focus
-- [ ] **v0.2 (Workspace & Docs):** Rust `.docx` reader, live file watcher, local PC folder explorer (`Files`)
-- [ ] **v0.3 (Desktop Surfaces):** Pop-up Sticky Notes, Today's To-Do Widget, Interactive Habits Widget, System Tray & global hotkeys
-- [ ] **v0.4 (Cloud Bridge):** Explicit `phour://` deep-link auth & diff-preview sync with `phour-web`
-- [ ] **v1.5:** Built-in **Phour Local MCP Server** (for Claude, Cursor & AI agents), Spatial Canvas & **macOS** build
+- [x] **v0.1 (Windows Preview):** Frameless Windows 11 shell, local multi-profile SQLite + `.md`/`.txt` Vault, Home, Tasks, Habits, Focus, pure-Rust `.docx` reader, local PC folder explorer, Floating Sticky Notes, Today & Habits Widgets, System Tray & automated Windows Releases
+- [ ] **v0.2 (Cloud Bridge):** Full `phour-web` `/connect-desktop` + diff-preview Smart Merge sync endpoints
+- [ ] **v1.5:** Built-in **Phour Local MCP Server** (for Claude, Cursor & AI agents), Spatial Canvas & **macOS `.dmg`** build
 - [ ] **v2.0:** Local-first **Mobile companion app** (Android / iOS)
 
 ---

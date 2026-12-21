@@ -1,10 +1,11 @@
 :root {
-  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-pixel: 'Silkscreen', monospace;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-ui: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-pixel: 'Press Start 2P', monospace;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
   --accent: #6d4aff;
   --accent-soft: rgba(109, 74, 255, 0.16);
+  --orchid: #a18cbf;
 
   --cyan: #22d3ee;
   --emerald: #34d399;
@@ -16,38 +17,41 @@
   --radius-lg: 16px;
 }
 
+/* Official Phour Brand Palette:
+   Midnight #0B1018 · Ink Navy #171E2B · Dark Plum #363047
+   Muted Orchid #A18CBF · Warm Ivory #F1EEE8 · Slate Gray #A7AAB8 · Charcoal #343C4A */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg-app: #0d0e12;
-  --bg-sidebar: #111218;
-  --bg-surface: #15171f;
-  --bg-surface-hover: #1b1e28;
-  --bg-elevated: #1c1f29;
-  --bg-input: #101218;
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-  --text-primary: #f4f4f6;
-  --text-secondary: #a1a6b4;
-  --text-muted: #6c7282;
-  --banner-bg: linear-gradient(115deg, rgba(109, 74, 255, 0.16) 0%, rgba(34, 211, 238, 0.09) 100%);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --bg-app: #0b1018;
+  --bg-sidebar: #101622;
+  --bg-surface: #171e2b;
+  --bg-surface-hover: #1e2636;
+  --bg-elevated: #1e2636;
+  --bg-input: #0e141f;
+  --border-subtle: rgba(167, 170, 184, 0.12);
+  --border-strong: rgba(167, 170, 184, 0.22);
+  --text-primary: #f1eee8;
+  --text-secondary: #a7aab8;
+  --text-muted: #767c8e;
+  --banner-bg: linear-gradient(115deg, rgba(54, 48, 71, 0.65) 0%, rgba(23, 30, 43, 0.92) 100%);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --bg-app: #f7f6f3;
-  --bg-sidebar: #f1efe9;
-  --bg-surface: #ffffff;
-  --bg-surface-hover: #f7f6f2;
+  --bg-app: #f1eee8;
+  --bg-sidebar: #e9e5dd;
+  --bg-surface: #faf8f4;
+  --bg-surface-hover: #f3f0e9;
   --bg-elevated: #ffffff;
-  --bg-input: #f8f7f4;
-  --border-subtle: rgba(15, 23, 42, 0.08);
-  --border-strong: rgba(15, 23, 42, 0.15);
-  --text-primary: #141519;
-  --text-secondary: #525866;
-  --text-muted: #848b99;
-  --banner-bg: linear-gradient(115deg, rgba(109, 74, 255, 0.11) 0%, rgba(34, 211, 238, 0.09) 100%);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --bg-input: #f4f1eb;
+  --border-subtle: rgba(11, 16, 24, 0.09);
+  --border-strong: rgba(11, 16, 24, 0.16);
+  --text-primary: #0b1018;
+  --text-secondary: #343c4a;
+  --text-muted: #677080;
+  --banner-bg: linear-gradient(115deg, rgba(161, 140, 191, 0.22) 0%, rgba(250, 248, 244, 0.95) 100%);
+  --shadow-card: 0 1px 2px rgba(11, 16, 24, 0.05);
 }
 
 *,

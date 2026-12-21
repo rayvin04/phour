@@ -18,7 +18,7 @@ use tauri::{
     AppHandle, Emitter, Manager, State, WindowEvent,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 struct AppState {
     profiles: Mutex<ProfilesState>,
@@ -523,8 +523,10 @@ pub fn run() {
             // 2. Global Shortcut: Ctrl+Alt+N opens a fresh Sticky Note from anywhere
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN);
             let app_for_shortcut = app.handle().clone();
-            let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _s, _e| {
-                let _ = spawn_quick_sticky(&app_for_shortcut);
+            let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _s, event| {
+                if event.state() == ShortcutState::Pressed {
+                    let _ = spawn_quick_sticky(&app_for_shortcut);
+                }
             });
 
             // 3. Deep Link: phour://auth?token=...

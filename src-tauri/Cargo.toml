@@ -29,5 +29,5 @@ directories = "5"
 notify = "6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.36"
-keyring = "3"
+keyring = { version = "3", features = ["windows-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

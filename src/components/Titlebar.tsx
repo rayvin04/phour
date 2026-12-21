@@ -36,13 +36,16 @@ export function Titlebar({
     <header className="titlebar" data-tauri-drag-region>
       <div className="titlebar-left" data-tauri-drag-region>
         <div className="brand-mark" data-tauri-drag-region>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <rect x="1" y="1" width="6" height="6" rx="1.6" fill="#7C5CFF" />
-            <rect x="9" y="1" width="6" height="6" rx="1.6" fill="#6D4AFF" />
-            <rect x="1" y="9" width="6" height="6" rx="1.6" fill="#6D4AFF" />
-            <rect x="9" y="9" width="6" height="6" rx="1.6" fill="#5438D6" />
-          </svg>
-          <span className="brand-word">Phour</span>
+          <img
+            src={
+              theme === 'dark'
+                ? '/brand/phour-wordmark-dark.png'
+                : '/brand/phour-wordmark-light.png'
+            }
+            alt="Phour"
+            draggable={false}
+            style={{ height: 18, width: 'auto', display: 'block', pointerEvents: 'none' }}
+          />
         </div>
 
         <div style={{ position: 'relative' }}>
