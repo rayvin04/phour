@@ -8,6 +8,27 @@ interface FocusViewProps {
   onCompleteSession: (durationSeconds: number, startedAt: string) => void
 }
 
+const MIN_MINS = 5
+const MAX_MINS = 90
+const STEP_MINS = 5
+const ARC_CX = 160
+const ARC_CY = 140
+const ARC_R = 112
+const START_DEG = 150
+const SWEEP_DEG = 240
+
+function polarToCartesian(cx: number, cy: number, r: number, deg: number) {
+  const rad = (deg * Math.PI) / 180
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }
+}
+
+function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number) {
+  const start = polarToCartesian(cx, cy, r, startDeg)
+  const end = polarToCartesian(cx, cy, r, endDeg)
+  const largeArc = endDeg - startDeg <= 180 ? '0' : '1'
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`
+}
+
 export function FocusView({
   initialMinutes,
   sessions,
@@ -16,7 +37,9 @@ export function FocusView({
   const [minutes, setMinutes] = useState(initialMinutes)
   const [secondsLeft, setSecondsLeft] = useState(initialMinutes * 60)
   const [running, setRunning] = useState(false)
+  const [dragging, setDragging] = useState(false)
   const startedAtRef = useRef<string | null>(null)
+  const svgRef = useRef<SVGSVGElement | null>(null)
 
   useEffect(() => {
     setMinutes(initialMinutes)
@@ -44,10 +67,25 @@ export function FocusView({
   }, [running, minutes, onCompleteSession])
 
   const selectDuration = (m: number) => {
+    const clamped = Math.min(MAX_MINS, Math.max(MIN_MINS, Math.round(m / STEP_MINS) * STEP_MINS))
     setRunning(false)
-    setMinutes(m)
-    setSecondsLeft(m * 60)
+    setMinutes(clamped)
+    setSecondsLeft(clamped * 60)
     startedAtRef.current = null
+  }
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    if (running || !svgRef.current) return
+    const rect = svgRef.current.getBoundingClientRect()
+    const x = ((clientX - rect.left) / rect.width) * 320 - ARC_CX
+    const y = ((clientY - rect.top) / rect.height) * 210 - ARC_CY
+    let deg = (Math.atan2(y, x) * 180) / Math.PI
+    if (deg < 0) deg += 360
+    // Map [150..390] degrees onto [0..1]
+    let rel = deg - START_DEG
+    if (rel < -60) rel += 360
+    const ratio = Math.min(1, Math.max(0, rel / SWEEP_DEG))
+    selectDuration(MIN_MINS + ratio * (MAX_MINS - MIN_MINS))
   }
 
   const toggleRun = () => {
@@ -70,7 +108,21 @@ export function FocusView({
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0')
   const ss = String(secondsLeft % 60).padStart(2, '0')
   const totalSeconds = minutes * 60
-  const progress = totalSeconds > 0 ? 1 - secondsLeft / totalSeconds : 0
+  const elapsedRatio = totalSeconds > 0 ? 1 - secondsLeft / totalSeconds : 0
+  const durationRatio = (minutes - MIN_MINS) / (MAX_MINS - MIN_MINS)
+  const displayRatio = running ? Math.max(0, 1 - elapsedRatio) : durationRatio
+
+  const endDeg = START_DEG + SWEEP_DEG
+  const activeEndDeg = START_DEG + Math.max(0.01, displayRatio) * SWEEP_DEG
+  const knobPos = polarToCartesian(ARC_CX, ARC_CY, ARC_R, activeEndDeg)
+
+  const ticks = Array.from({ length: 18 }, (_, idx) => {
+    const t = idx / 17
+    const deg = START_DEG + t * SWEEP_DEG
+    const outer = polarToCartesian(ARC_CX, ARC_CY, ARC_R - 12, deg)
+    const inner = polarToCartesian(ARC_CX, ARC_CY, ARC_R - (idx % 3 === 0 ? 22 : 17), deg)
+    return { outer, inner, major: idx % 3 === 0 }
+  })
 
   const totalMinutesLogged = Math.round(
     sessions.reduce((sum, s) => sum + s.duration, 0) / 60,
@@ -81,7 +133,7 @@ export function FocusView({
       <div className="hero-banner">
         <div>
           <h1 className="pixel-heading">Focus Runway</h1>
-          <p className="banner-sub">Calm local timer · logs sessions to your profile DB</p>
+          <p className="banner-sub">Drag the arc dial or pick a preset · logs to your local profile</p>
         </div>
         <span className="pill">{totalMinutesLogged}m logged</span>
       </div>
@@ -92,73 +144,128 @@ export function FocusView({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          padding: '34px 24px',
-          gap: 20,
+          padding: '24px 24px 30px',
+          gap: 16,
         }}
       >
-        <div className="pixel-clock pixel-clock-lg">
-          {mm}:{ss}
-        </div>
+        <div style={{ position: 'relative', width: 320, height: 210 }}>
+          <svg
+            ref={svgRef}
+            viewBox="0 0 320 210"
+            width="320"
+            height="210"
+            style={{
+              touchAction: 'none',
+              cursor: running ? 'default' : dragging ? 'grabbing' : 'pointer',
+              display: 'block',
+            }}
+            onPointerDown={(e) => {
+              if (running) return
+              e.currentTarget.setPointerCapture(e.pointerId)
+              setDragging(true)
+              updateFromPointer(e.clientX, e.clientY)
+            }}
+            onPointerMove={(e) => {
+              if (!dragging || running) return
+              updateFromPointer(e.clientX, e.clientY)
+            }}
+            onPointerUp={() => setDragging(false)}
+            onPointerCancel={() => setDragging(false)}
+          >
+            {/* Tick marks */}
+            {ticks.map((tick, idx) => (
+              <line
+                key={idx}
+                x1={tick.outer.x}
+                y1={tick.outer.y}
+                x2={tick.inner.x}
+                y2={tick.inner.y}
+                stroke="var(--border-strong)"
+                strokeWidth={tick.major ? 2 : 1.2}
+                strokeLinecap="round"
+                opacity={tick.major ? 0.85 : 0.45}
+              />
+            ))}
 
-        {/* Runway Progress Strip */}
-        <div
-          style={{
-            width: '100%',
-            maxWidth: 420,
-            height: 6,
-            borderRadius: 999,
-            background: 'var(--border-subtle)',
-            overflow: 'hidden',
-          }}
-        >
+            {/* Background track */}
+            <path
+              d={describeArc(ARC_CX, ARC_CY, ARC_R, START_DEG, endDeg)}
+              fill="none"
+              stroke="var(--border-subtle)"
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+
+            {/* Active cyan runway arc */}
+            <path
+              d={describeArc(ARC_CX, ARC_CY, ARC_R, START_DEG, activeEndDeg)}
+              fill="none"
+              stroke="var(--cyan)"
+              strokeWidth={10}
+              strokeLinecap="round"
+            />
+
+            {/* Draggable dial handle */}
+            {!running && (
+              <g>
+                <circle
+                  cx={knobPos.x}
+                  cy={knobPos.y}
+                  r={11}
+                  fill="var(--bg-surface)"
+                  stroke="var(--cyan)"
+                  strokeWidth={3}
+                />
+                <circle cx={knobPos.x} cy={knobPos.y} r={3} fill="var(--cyan)" />
+              </g>
+            )}
+          </svg>
+
           <div
             style={{
-              width: `${Math.round(progress * 100)}%`,
-              height: '100%',
-              background: 'var(--cyan)',
-              transition: 'width 300ms linear',
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              paddingTop: 22,
+              pointerEvents: 'none',
             }}
-          />
+          >
+            <div className="pixel-clock" style={{ fontSize: 30 }}>
+              {mm}:{ss}
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 8 }}>
+              {running ? 'in focus' : `${minutes} min block`}
+            </div>
+          </div>
         </div>
 
-        {/* Tactile Curved Duration Dial / Scrubber */}
-        <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <input
-            type="range"
-            min={5}
-            max={90}
-            step={5}
-            value={minutes}
-            disabled={running}
-            onChange={(e) => selectDuration(Number(e.target.value))}
-            aria-label="Focus duration in minutes"
-            style={{ width: '100%', accentColor: 'var(--cyan)', cursor: running ? 'not-allowed' : 'pointer' }}
-          />
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
-            {[15, 25, 45, 60].map((m) => (
-              <button
-                key={m}
-                type="button"
-                className="btn btn-sm"
-                disabled={running}
-                onClick={() => selectDuration(m)}
-                style={
-                  minutes === m
-                    ? { borderColor: 'var(--cyan)', background: 'rgba(34,211,238,0.12)' }
-                    : undefined
-                }
-              >
-                {m}m
-              </button>
-            ))}
-          </div>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+          {[15, 25, 45, 60].map((m) => (
+            <button
+              key={m}
+              type="button"
+              className="btn btn-sm"
+              disabled={running}
+              onClick={() => selectDuration(m)}
+              style={
+                minutes === m
+                  ? { borderColor: 'var(--cyan)', background: 'rgba(34,211,238,0.12)', color: 'var(--text-primary)' }
+                  : undefined
+              }
+            >
+              {m}m
+            </button>
+          ))}
         </div>
 
         <div style={{ display: 'flex', gap: 10 }}>
           <button
             type="button"
             className="btn btn-primary"
-            style={{ minWidth: 140 }}
+            style={{ minWidth: 146 }}
             onClick={toggleRun}
           >
             {running ? <Pause size={15} /> : <Play size={15} />}
@@ -182,7 +289,7 @@ export function FocusView({
               <span
                 style={{
                   fontFamily: 'var(--font-pixel)',
-                  fontSize: 13,
+                  fontSize: 11,
                   color: 'var(--cyan)',
                   minWidth: 52,
                 }}

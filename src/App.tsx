@@ -1,5 +1,6 @@
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CommandPalette } from '@/components/CommandPalette'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { phourApi } from '@/lib/phour-bridge'
@@ -72,6 +73,7 @@ function MainDesktopApp({
 }) {
   const [section, setSection] = useState<NavSection>('home')
   const [focusMinutes, setFocusMinutes] = useState(25)
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [profilesState, setProfilesState] = useState<ProfilesState>({
     activeProfileId: '',
     profiles: [],
@@ -83,33 +85,49 @@ function MainDesktopApp({
   const [folders, setFolders] = useState<MountedFolder[]>([])
 
   const refreshAll = useCallback(async () => {
-    const [pState, tList, hList, fList, nList, mFolders, nextSettings] =
-      await Promise.all([
-        phourApi.getProfilesState(),
-        phourApi.listTasks(),
-        phourApi.listHabits(),
-        phourApi.listFocusSessions(),
-        phourApi.listNotes(),
-        phourApi.listMountedFolders(),
-        phourApi.getSettings(),
-      ])
+    const [pState, tList, hList, fList, nList, mFolders] = await Promise.all([
+      phourApi.getProfilesState(),
+      phourApi.listTasks(),
+      phourApi.listHabits(),
+      phourApi.listFocusSessions(),
+      phourApi.listNotes(),
+      phourApi.listMountedFolders(),
+    ])
     setProfilesState(pState)
     setTasks(tList)
     setHabits(hList)
     setSessions(fList)
     setNotes(nList)
     setFolders(mFolders)
-    onSettingsChange(nextSettings)
-  }, [onSettingsChange])
+  }, [])
 
   useEffect(() => {
     void refreshAll()
     let unsub: (() => void) | undefined
-    void phourApi.subscribeDataChanges(() => void refreshAll()).then((fn) => {
-      unsub = fn
-    })
+    void phourApi
+      .subscribeDataChanges((domain) => {
+        if (domain === 'settings') {
+          void phourApi.getSettings().then(onSettingsChange)
+        } else {
+          void refreshAll()
+        }
+      })
+      .then((fn) => {
+        unsub = fn
+      })
     return () => unsub?.()
-  }, [refreshAll])
+  }, [refreshAll, onSettingsChange])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const activeProfile = useMemo(
     () =>
@@ -322,6 +340,15 @@ function MainDesktopApp({
             </AnimatePresence>
           </main>
         </div>
+
+        <CommandPalette
+          open={paletteOpen}
+          notes={notes}
+          onClose={() => setPaletteOpen(false)}
+          onNavigate={setSection}
+          onNewSticky={() => void handleNewSticky()}
+          onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
+        />
       </div>
     </LazyMotion>
   )

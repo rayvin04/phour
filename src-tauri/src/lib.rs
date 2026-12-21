@@ -8,7 +8,8 @@ mod widgets;
 use models::{
     AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
     DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, Profile, ProfilesState,
-    RemoteWorkspace, StickyWindowState, SyncLink, Task, UpdateNoteInput, UpdateTaskInput,
+    RemoteWorkspace, StickyWindowState, SyncDiffSummary, SyncLink, Task, UpdateNoteInput,
+    UpdateTaskInput,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -445,6 +446,59 @@ async fn fetch_remote_workspaces(state: State<'_, AppState>) -> Result<Vec<Remot
     sync::fetch_remote_workspaces(&base_url).await
 }
 
+#[tauri::command]
+async fn preview_sync_diff(state: State<'_, AppState>) -> Result<SyncDiffSummary, String> {
+    let (base_url, profile_id, vault_path) = {
+        let s = state.settings.lock().map_err(|_| "Lock error")?;
+        let p = state.profiles.lock().map_err(|_| "Lock error")?;
+        let active = storage::get_active_profile(&p)?;
+        (s.sync_base_url.clone(), active.id, PathBuf::from(active.vault_path))
+    };
+    let link = {
+        let conn = storage::open_profile_db(&vault_path)?;
+        storage::get_sync_link(&conn, &profile_id)?
+    }
+    .ok_or_else(|| "Link this local profile to a Phour Web workspace first.".to_string())?;
+
+    sync::preview_sync_diff(
+        &base_url,
+        &link.remote_workspace_id,
+        &vault_path,
+        link.last_synced_at,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn execute_sync(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<sync::SyncExecutionResult, String> {
+    let (base_url, profile_id, vault_path) = {
+        let s = state.settings.lock().map_err(|_| "Lock error")?;
+        let p = state.profiles.lock().map_err(|_| "Lock error")?;
+        let active = storage::get_active_profile(&p)?;
+        (s.sync_base_url.clone(), active.id, PathBuf::from(active.vault_path))
+    };
+    let link = {
+        let conn = storage::open_profile_db(&vault_path)?;
+        storage::get_sync_link(&conn, &profile_id)?
+    }
+    .ok_or_else(|| "Link this local profile to a Phour Web workspace first.".to_string())?;
+
+    let result = sync::execute_sync(
+        &base_url,
+        &link.remote_workspace_id,
+        &profile_id,
+        &vault_path,
+        &mode,
+    )
+    .await?;
+    widgets::broadcast_data_change(&app, "sync");
+    Ok(result)
+}
+
 // ---------------------------------------------------------------------------
 // App Entrypoint: Tray, Deep Link, Global Hotkey, Close-to-Tray
 // ---------------------------------------------------------------------------
@@ -606,7 +660,9 @@ pub fn run() {
             clear_sync_token,
             get_sync_link,
             set_sync_link,
-            fetch_remote_workspaces
+            fetch_remote_workspaces,
+            preview_sync_diff,
+            execute_sync
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phour");

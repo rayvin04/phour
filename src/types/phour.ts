@@ -155,6 +155,33 @@ export interface RemoteWorkspace {
   visibility?: string | null
 }
 
+export interface SyncConflict {
+  entityType: string
+  localId: string
+  remoteId: string
+  title: string
+  localUpdatedAt: string
+  remoteUpdatedAt: string
+}
+
+export interface SyncDiffSummary {
+  pushTasks: number
+  pullTasks: number
+  pushHabits: number
+  pullHabits: number
+  pushFocus: number
+  pullFocus: number
+  pushNotes: number
+  pullNotes: number
+  conflicts: SyncConflict[]
+}
+
+export interface SyncExecutionResult {
+  syncedAt: string
+  pushed: number
+  pulled: number
+}
+
 export type NavSection =
   | 'home'
   | 'tasks'

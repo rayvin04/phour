@@ -1175,6 +1175,273 @@ fn record_tombstone(
     Ok(())
 }
 
+#[derive(Debug, Clone)]
+pub struct TombstoneRow {
+    pub entity_type: String,
+    pub remote_id: String,
+}
+
+pub fn list_tombstones(conn: &Connection) -> Result<Vec<TombstoneRow>, String> {
+    let mut stmt = conn
+        .prepare("SELECT entity_type, remote_id FROM sync_tombstones WHERE remote_id IS NOT NULL")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(TombstoneRow {
+                entity_type: r.get(0)?,
+                remote_id: r.get(1)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub fn clear_tombstones(conn: &Connection) -> Result<(), String> {
+    conn.execute("DELETE FROM sync_tombstones", [])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn set_remote_id(
+    conn: &Connection,
+    table: &str,
+    local_id: &str,
+    remote_id: &str,
+) -> Result<(), String> {
+    let sql = match table {
+        "tasks" => "UPDATE tasks SET remote_id = ?2 WHERE id = ?1",
+        "habits" => "UPDATE habits SET remote_id = ?2 WHERE id = ?1",
+        "focus_sessions" => "UPDATE focus_sessions SET remote_id = ?2 WHERE id = ?1",
+        "notes_index" => "UPDATE notes_index SET remote_id = ?2 WHERE id = ?1",
+        _ => return Err("Unsupported sync table".to_string()),
+    };
+    conn.execute(sql, params![local_id, remote_id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn update_sync_link_timestamp(
+    conn: &Connection,
+    profile_id: &str,
+    synced_at: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "UPDATE sync_links SET last_synced_at = ?2 WHERE profile_id = ?1",
+        params![profile_id, synced_at],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn upsert_task_from_remote(
+    conn: &Connection,
+    remote_id: &str,
+    title: &str,
+    description: Option<&str>,
+    completed: bool,
+    archived: bool,
+    priority: &str,
+    due_date: Option<&str>,
+    due_time: Option<&str>,
+    tag_ids: &[String],
+    estimated_duration: Option<i64>,
+    completed_at: Option<&str>,
+    notes: Option<&str>,
+    created_at: &str,
+    updated_at: &str,
+) -> Result<(), String> {
+    let tags_json = serde_json::to_string(tag_ids).unwrap_or_else(|_| "[]".to_string());
+    let existing_id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM tasks WHERE remote_id = ?1",
+            params![remote_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    if let Some(local_id) = existing_id {
+        conn.execute(
+            "UPDATE tasks
+             SET title = ?2, description = ?3, completed = ?4, archived = ?5, priority = ?6,
+                 due_date = ?7, due_time = ?8, tag_ids_json = ?9, estimated_duration = ?10,
+                 completed_at = ?11, notes = ?12, updated_at = ?13, deleted_at = NULL
+             WHERE id = ?1",
+            params![
+                local_id,
+                title,
+                description,
+                if completed { 1 } else { 0 },
+                if archived { 1 } else { 0 },
+                priority,
+                due_date,
+                due_time,
+                tags_json,
+                estimated_duration,
+                completed_at,
+                notes,
+                updated_at
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    } else {
+        let new_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO tasks (id, remote_id, title, description, completed, archived, priority, due_date, due_time, tag_ids_json, estimated_duration, completed_at, notes, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            params![
+                new_id,
+                remote_id,
+                title,
+                description,
+                if completed { 1 } else { 0 },
+                if archived { 1 } else { 0 },
+                priority,
+                due_date,
+                due_time,
+                tags_json,
+                estimated_duration,
+                completed_at,
+                notes,
+                created_at,
+                updated_at
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn upsert_habit_from_remote(
+    conn: &Connection,
+    remote_id: &str,
+    title: &str,
+    frequency: &str,
+    streak: i64,
+    completed_dates: &[String],
+    created_at: &str,
+    updated_at: &str,
+) -> Result<(), String> {
+    let dates_json = serde_json::to_string(completed_dates).unwrap_or_else(|_| "[]".to_string());
+    let existing_id: Option<String> = conn
+        .query_row(
+            "SELECT id FROM habits WHERE remote_id = ?1",
+            params![remote_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    if let Some(local_id) = existing_id {
+        conn.execute(
+            "UPDATE habits
+             SET title = ?2, frequency = ?3, streak = ?4, completed_dates_json = ?5,
+                 updated_at = ?6, deleted_at = NULL
+             WHERE id = ?1",
+            params![local_id, title, frequency, streak, dates_json, updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+    } else {
+        let new_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO habits (id, remote_id, title, frequency, streak, completed_dates_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![new_id, remote_id, title, frequency, streak, dates_json, created_at, updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn upsert_focus_from_remote(
+    conn: &Connection,
+    remote_id: &str,
+    duration: i64,
+    completed: bool,
+    started_at: &str,
+    ended_at: Option<&str>,
+    updated_at: &str,
+) -> Result<(), String> {
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT id FROM focus_sessions WHERE remote_id = ?1",
+            params![remote_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if existing.is_none() {
+        let new_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO focus_sessions (id, remote_id, duration, completed, started_at, ended_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                new_id,
+                remote_id,
+                duration,
+                if completed { 1 } else { 0 },
+                started_at,
+                ended_at,
+                updated_at
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn upsert_note_from_remote(
+    conn: &Connection,
+    vault_path: &Path,
+    remote_id: &str,
+    title: &str,
+    content: &str,
+    color: &str,
+    is_sticky: bool,
+    updated_at: &str,
+) -> Result<(), String> {
+    let existing: Option<(String, String)> = conn
+        .query_row(
+            "SELECT id, file_path FROM notes_index WHERE remote_id = ?1",
+            params![remote_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    if let Some((local_id, file_path)) = existing {
+        fs::write(&file_path, content).map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE notes_index SET title = ?2, color = ?3, is_sticky = ?4, updated_at = ?5, deleted_at = NULL WHERE id = ?1",
+            params![local_id, title, color, if is_sticky { 1 } else { 0 }, updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+    } else {
+        let created = create_note(
+            conn,
+            vault_path,
+            CreateNoteInput {
+                title: title.to_string(),
+                content: Some(content.to_string()),
+                extension: Some("md".to_string()),
+                color: Some(color.to_string()),
+                is_sticky: Some(is_sticky),
+            },
+        )?;
+        conn.execute(
+            "UPDATE notes_index SET remote_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![created.id, remote_id, updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn sanitize_filename(name: &str) -> String {
     let cleaned: String = name
         .chars()

@@ -16,6 +16,8 @@ import type {
   ProfilesState,
   RemoteWorkspace,
   StickyWindowState,
+  SyncDiffSummary,
+  SyncExecutionResult,
   SyncLink,
   Task,
   UpdateTaskInput,
@@ -30,6 +32,7 @@ export function isTauriRuntime(): boolean {
 // Browser Fallback Store (lets us preview & QA cleanly in Vite browser too)
 // ---------------------------------------------------------------------------
 const BROWSER_KEY = 'phour_desktop_preview_v1'
+let memoryPreviewDb: PreviewDb | null = null
 
 interface PreviewDb {
   profiles: ProfilesState
@@ -44,13 +47,13 @@ interface PreviewDb {
 }
 
 function readPreviewDb(): PreviewDb {
-  const raw = localStorage.getItem(BROWSER_KEY)
-  if (raw) {
-    try {
+  try {
+    const raw = localStorage.getItem(BROWSER_KEY)
+    if (raw) {
       return JSON.parse(raw) as PreviewDb
-    } catch {
-      // fall through to seed
     }
+  } catch {
+    if (memoryPreviewDb) return memoryPreviewDb
   }
   const now = new Date().toISOString()
   const today = todayIso()
@@ -173,12 +176,22 @@ function readPreviewDb(): PreviewDb {
     syncToken: null,
     syncLink: null,
   }
-  localStorage.setItem(BROWSER_KEY, JSON.stringify(seed))
+  memoryPreviewDb = seed
+  try {
+    localStorage.setItem(BROWSER_KEY, JSON.stringify(seed))
+  } catch {
+    // ignore storage errors in restricted sandboxes
+  }
   return seed
 }
 
 function writePreviewDb(db: PreviewDb) {
-  localStorage.setItem(BROWSER_KEY, JSON.stringify(db))
+  memoryPreviewDb = db
+  try {
+    localStorage.setItem(BROWSER_KEY, JSON.stringify(db))
+  } catch {
+    // ignore storage errors in restricted sandboxes
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -560,7 +573,34 @@ export const phourApi = {
   },
   async fetchRemoteWorkspaces(): Promise<RemoteWorkspace[]> {
     if (isTauriRuntime()) return invoke('fetch_remote_workspaces')
-    return []
+    return [
+      { id: '__personal__', name: 'Personal', visibility: 'personal' },
+    ]
+  },
+  async previewSyncDiff(): Promise<SyncDiffSummary> {
+    if (isTauriRuntime()) return invoke('preview_sync_diff')
+    const db = readPreviewDb()
+    return {
+      pushTasks: db.tasks.length,
+      pullTasks: 0,
+      pushHabits: db.habits.length,
+      pullHabits: 0,
+      pushFocus: db.focus.length,
+      pullFocus: 0,
+      pushNotes: db.notes.length,
+      pullNotes: 0,
+      conflicts: [],
+    }
+  },
+  async executeSync(mode: 'merge' | 'pull' | 'push'): Promise<SyncExecutionResult> {
+    if (isTauriRuntime()) return invoke('execute_sync', { mode })
+    const db = readPreviewDb()
+    const now = new Date().toISOString()
+    if (db.syncLink) {
+      db.syncLink.lastSyncedAt = now
+      writePreviewDb(db)
+    }
+    return { syncedAt: now, pushed: 0, pulled: 0 }
   },
 
   // Live Cross-Window Event Listener

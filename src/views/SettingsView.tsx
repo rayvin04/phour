@@ -1,7 +1,10 @@
 import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Cloud,
   ExternalLink,
   FolderOpen,
+  GitMerge,
   KeyRound,
   LayoutGrid,
   Plus,
@@ -16,6 +19,7 @@ import type {
   AppSettings,
   Profile,
   RemoteWorkspace,
+  SyncDiffSummary,
   SyncLink,
 } from '@/types/phour'
 
@@ -45,6 +49,7 @@ export function SettingsView({
   const [manualToken, setManualToken] = useState('')
   const [syncLink, setSyncLink] = useState<SyncLink | null>(null)
   const [remoteWorkspaces, setRemoteWorkspaces] = useState<RemoteWorkspace[]>([])
+  const [diffSummary, setDiffSummary] = useState<SyncDiffSummary | null>(null)
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
   const [busySync, setBusySync] = useState(false)
 
@@ -90,6 +95,36 @@ export function SettingsView({
       const list = await phourApi.fetchRemoteWorkspaces()
       setRemoteWorkspaces(list)
       if (list.length === 0) setSyncMessage('No workspaces returned from Phour Web.')
+    } catch (err) {
+      setSyncMessage(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusySync(false)
+    }
+  }
+
+  const handleCheckChanges = async () => {
+    setBusySync(true)
+    setSyncMessage(null)
+    try {
+      const summary = await phourApi.previewSyncDiff()
+      setDiffSummary(summary)
+    } catch (err) {
+      setSyncMessage(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusySync(false)
+    }
+  }
+
+  const handleRunSync = async (mode: 'merge' | 'pull' | 'push') => {
+    setBusySync(true)
+    setSyncMessage(null)
+    try {
+      const res = await phourApi.executeSync(mode)
+      setDiffSummary(null)
+      await refreshSync()
+      setSyncMessage(
+        `Sync complete · pushed ${res.pushed} item(s), pulled ${res.pulled} item(s).`,
+      )
     } catch (err) {
       setSyncMessage(err instanceof Error ? err.message : String(err))
     } finally {
@@ -303,12 +338,105 @@ export function SettingsView({
                     onClick={async () => {
                       const saved = await phourApi.setSyncLink(ws.id, ws.name)
                       setSyncLink(saved)
+                      setDiffSummary(null)
                       setSyncMessage(`Linked "${activeProfile?.name}" to "${ws.name}".`)
                     }}
                   >
-                    Link "{ws.name}"
+                    Link &ldquo;{ws.name}&rdquo;
                   </button>
                 ))}
+              </div>
+            )}
+
+            {syncLink && (
+              <div
+                style={{
+                  borderRadius: 12,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-app)',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+                    Manual Diff &amp; Sync
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busySync}
+                    onClick={() => void handleCheckChanges()}
+                  >
+                    <RefreshCw size={12} />
+                    <span>{busySync ? 'Checking...' : 'Check Changes'}</span>
+                  </button>
+                </div>
+
+                {diffSummary && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: 8,
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <div style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
+                        <strong style={{ color: 'var(--text-primary)' }}>Push to Web</strong>
+                        <div style={{ marginTop: 4 }}>
+                          {diffSummary.pushTasks} tasks · {diffSummary.pushHabits} habits · {diffSummary.pushFocus} focus · {diffSummary.pushNotes} notes
+                        </div>
+                      </div>
+                      <div style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border-subtle)' }}>
+                        <strong style={{ color: 'var(--text-primary)' }}>Pull from Web</strong>
+                        <div style={{ marginTop: 4 }}>
+                          {diffSummary.pullTasks} tasks · {diffSummary.pullHabits} habits · {diffSummary.pullFocus} focus · {diffSummary.pullNotes} notes
+                        </div>
+                      </div>
+                    </div>
+
+                    {diffSummary.conflicts.length > 0 && (
+                      <div style={{ fontSize: 12, color: 'var(--amber)' }}>
+                        {diffSummary.conflicts.length} item(s) edited on both sides since last sync — Smart Merge keeps the newer timestamp.
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={busySync}
+                        onClick={() => void handleRunSync('merge')}
+                      >
+                        <GitMerge size={13} />
+                        <span>Smart Merge</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busySync}
+                        onClick={() => void handleRunSync('pull')}
+                      >
+                        <ArrowDownToLine size={13} />
+                        <span>Pull from Web</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busySync}
+                        onClick={() => void handleRunSync('push')}
+                      >
+                        <ArrowUpFromLine size={13} />
+                        <span>Push to Web</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

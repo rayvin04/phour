@@ -1,0 +1,213 @@
+import {
+  CheckSquare,
+  Clock,
+  FileText,
+  FolderOpen,
+  Home,
+  LayoutGrid,
+  Repeat,
+  Search,
+  Settings,
+  StickyNote,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { NavSection, NoteItem } from '@/types/phour'
+
+interface CommandPaletteProps {
+  open: boolean
+  notes: NoteItem[]
+  onClose: () => void
+  onNavigate: (section: NavSection) => void
+  onNewSticky: () => void
+  onToggleWidget: (kind: 'todo' | 'habits') => void
+}
+
+interface PaletteItem {
+  id: string
+  label: string
+  group: string
+  hint?: string
+  icon: typeof Home
+  action: () => void
+}
+
+export function CommandPalette({
+  open,
+  notes,
+  onClose,
+  onNavigate,
+  onNewSticky,
+  onToggleWidget,
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState('')
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      setQuery('')
+      setSelectedIndex(0)
+      window.setTimeout(() => inputRef.current?.focus(), 20)
+    }
+  }, [open])
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const base: PaletteItem[] = [
+      { id: 'nav-home', label: 'Go to Home', group: 'Navigate', icon: Home, action: () => onNavigate('home') },
+      { id: 'nav-tasks', label: 'Go to Tasks', group: 'Navigate', icon: CheckSquare, action: () => onNavigate('tasks') },
+      { id: 'nav-habits', label: 'Go to Habits', group: 'Navigate', icon: Repeat, action: () => onNavigate('habits') },
+      { id: 'nav-focus', label: 'Go to Focus Runway', group: 'Navigate', icon: Clock, action: () => onNavigate('focus') },
+      { id: 'nav-notes', label: 'Go to Notes Vault', group: 'Navigate', icon: FileText, action: () => onNavigate('notes') },
+      { id: 'nav-files', label: 'Go to Local Files', group: 'Navigate', icon: FolderOpen, action: () => onNavigate('files') },
+      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', icon: Settings, action: () => onNavigate('settings') },
+      { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
+      { id: 'act-todo', label: 'Toggle Today Widget', group: 'Desktop', icon: LayoutGrid, action: () => onToggleWidget('todo') },
+      { id: 'act-habits', label: 'Toggle Habits Widget', group: 'Desktop', icon: Repeat, action: () => onToggleWidget('habits') },
+    ]
+    const noteItems: PaletteItem[] = notes.slice(0, 8).map((n) => ({
+      id: `note-${n.id}`,
+      label: n.title,
+      group: 'Notes Vault',
+      hint: `.${n.extension}`,
+      icon: FileText,
+      action: () => onNavigate('notes'),
+    }))
+    const all = [...base, ...noteItems]
+    if (!query.trim()) return all
+    const q = query.trim().toLowerCase()
+    return all.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q),
+    )
+  }, [notes, query, onNavigate, onNewSticky, onToggleWidget])
+
+  useEffect(() => {
+    setSelectedIndex(0)
+  }, [query])
+
+  if (!open) return null
+
+  const runItem = (item: PaletteItem | undefined) => {
+    if (!item) return
+    onClose()
+    item.action()
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+      onClick={onClose}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 200,
+        background: 'rgba(5, 8, 13, 0.62)',
+        display: 'flex',
+        alignItems: 'flex-start',
+        justifyContent: 'center',
+        paddingTop: 96,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          width: 'min(520px, calc(100% - 32px))',
+          borderRadius: 14,
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-strong)',
+          boxShadow: '0 22px 54px rgba(0, 0, 0, 0.5)',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '12px 14px',
+            borderBottom: '1px solid var(--border-subtle)',
+          }}
+        >
+          <Search size={15} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          <input
+            ref={inputRef}
+            value={query}
+            placeholder="Jump to view, note, or desktop widget..."
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onClose()
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setSelectedIndex((i) => Math.min(items.length - 1, i + 1))
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setSelectedIndex((i) => Math.max(0, i - 1))
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                runItem(items[selectedIndex])
+              }
+            }}
+            style={{
+              flex: 1,
+              border: 'none',
+              background: 'transparent',
+              outline: 'none',
+              fontSize: 13.5,
+              color: 'var(--text-primary)',
+            }}
+          />
+          <span className="pill mono" style={{ fontSize: 10, padding: '2px 6px' }}>
+            ESC
+          </span>
+        </div>
+
+        <div style={{ maxHeight: 340, overflowY: 'auto', padding: 6 }}>
+          {items.map((item, idx) => {
+            const Icon = item.icon
+            const active = idx === selectedIndex
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onMouseEnter={() => setSelectedIndex(idx)}
+                onClick={() => runItem(item)}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '9px 10px',
+                  borderRadius: 8,
+                  border: 'none',
+                  background: active ? 'var(--accent-soft)' : 'transparent',
+                  color: 'var(--text-primary)',
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <Icon size={15} style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }} />
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {item.label}
+                </span>
+                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {item.hint || item.group}
+                </span>
+              </button>
+            )
+          })}
+          {items.length === 0 && (
+            <div style={{ padding: 20, textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
+              No matching commands or notes.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
