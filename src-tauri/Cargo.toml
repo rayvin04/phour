@@ -1,6 +1,6 @@
 [package]
 name = "phour"
-version = "0.6.0"
+version = "1.0.0"
 default-run = "phour"
 description = "Local-first, open-source desktop productivity workspace"
 authors = ["Rayvin Gianan"]

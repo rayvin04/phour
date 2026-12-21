@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
+
+## [1.0.0] — Public Release
+- **Live Browser Visual & Functional QA:** Verified all 8 views (`Home`, `Tasks`, `Habits`, `Focus`, `Notes`, `Canvas`, `Files`, `Settings`), Workspace Cover modal, Light/Dark themes, and `Ctrl+K` Command Palette with **0 console errors**.
+- **Button Layout Polish:** Prevented 2-line label wrapping on action buttons next to inputs (`white-space: nowrap; flex-shrink: 0;`).
+- **Keyboard Shortcuts Cheat Sheet (`?`):** Instant modal listing global shortcuts, `Ctrl+1..8` view navigation, and Spatial Canvas controls.
+
+## [0.6.0] — Cohesive Covers, Canvas Resize & Toast Feedback
+- **Shared `WorkspaceHero`:** Active workspace covers (pixel scenes, gradients, solid/hex colors, copied PC images) now carry consistently across all views.
+- **Upgraded Spatial Canvas:** Double-click empty grid to drop a card, 24px snap-to-grid toggle, bottom-right card resize handles, and `ConfirmDialog` delete protection.
+- **Agency & Forgiveness:** Added accessible `ConfirmDialog` for habit deletion and non-blocking spring `Toast` confirmations.
+
+## [0.5.0] — Backup, Trash Restore & Cross-Platform Release CI
+- **Vault Trash Restore:** Recover deleted `.md`/`.txt` notes directly from `.phour/trash/` inside Settings.
+- **1-Click Local ZIP Backup:** Export the active workspace (`notes/`, `stickies/`, `phour.db`, custom cover) to a timestamped `.zip` archive offline.
+- **Bundled Local MCP Binary & macOS CI:** Auto-bundled `phour-mcp` alongside `phour` and upgraded GitHub Actions to a Windows + macOS `.dmg` matrix.
+
+## [0.4.0] — Built-in Local Phour MCP Server & Craft Pass
+- **Local Phour MCP Server (`phour-mcp`):** Offline JSON-RPC 2.0 stdio server with 7 tools for Claude Desktop, Cursor, and Antigravity + 1-click config copy in Settings.
+- **Apple-Design & UI-Skills Polish:** Tactile pointer-down feedback, `prefers-reduced-motion` & `prefers-reduced-transparency` support, universal `Ctrl+K` search, and `AGENTS.md`.
+
+## [0.3.0] — Custom Workspace Covers, Spatial Canvas & Weekly Insights
+- **Custom Workspace Covers:** 8 pixel-art scenes, 14 gradients, 8 solid swatches, custom hex picker, and safe PC image copy (`.phour/cover.*`).
+- **Offline Spatial Canvas:** Infinite dot-grid board with draggable colored cards backed by local SQLite.
+- **Local Weekly Insights:** 3-stat weekly summary strip on Home.
+
+## [0.2.0 – 0.2.1] — Multi-Window Hardening & Phour Web Cloud Bridge
+- Hash-routed floating Sticky Notes (`Ctrl+Alt+N`), Today Widget, Habits Widget, and System Tray.
+- Explicit Phour Web Sync Bridge (`phour://auth`, Windows Credential Manager, diff-preview Smart Merge).
+- Workspace creation, rename, and safe bookmark removal (never deletes files on disk).
+
+## [0.1.0] — Initial Windows Local-First Preview
+- Frameless Windows 11 Tauri v2 + Rust + React 19 shell, embedded SQLite + `.md`/`.txt` Hybrid Vault, pure-Rust `.docx` reader, and local PC folder explorer.

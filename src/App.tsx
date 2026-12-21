@@ -2,6 +2,7 @@ import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
+import { ShortcutsModal } from '@/components/ShortcutsModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
@@ -85,6 +86,7 @@ function MainDesktopApp({
   const [section, setSection] = useState<NavSection>('home')
   const [focusMinutes, setFocusMinutes] = useState(25)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
   const [coverModalProfileId, setCoverModalProfileId] = useState<string | null>(null)
   const [customCoverUrl, setCustomCoverUrl] = useState<string | null>(null)
@@ -160,6 +162,20 @@ function MainDesktopApp({
       '8': 'settings',
     }
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      const inEditable =
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        Boolean(target?.isContentEditable)
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?' && !inEditable) {
+        e.preventDefault()
+        setShortcutsOpen((prev) => !prev)
+        return
+      }
+
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
 
@@ -169,13 +185,6 @@ function MainDesktopApp({
         return
       }
 
-      const target = e.target as HTMLElement | null
-      const tag = target?.tagName
-      const inEditable =
-        tag === 'INPUT' ||
-        tag === 'TEXTAREA' ||
-        tag === 'SELECT' ||
-        Boolean(target?.isContentEditable)
       if (inEditable) return
 
       const nextSection = NAV_KEYS[e.key]
@@ -512,7 +521,10 @@ function MainDesktopApp({
           onOpenCoverModal={() => {
             if (activeProfile) setCoverModalProfileId(activeProfile.id)
           }}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
         />
+
+        <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
         <CreateWorkspaceModal
           open={createWsOpen}

@@ -36,8 +36,8 @@ Tasks, habits, focus sessions, plain-file notes (`.md` / `.txt` / `.docx`), loca
 
 | Platform | Status | Download |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | **Available (`v0.5.0`)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
-| **macOS (Apple Silicon / Intel)** | **CI Ready (`v0.5.0`)** | Automated `.dmg` matrix workflow included |
+| **Windows 10 / 11 (64-bit)** | **Available (`v1.0.0`)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
+| **macOS (Apple Silicon / Intel)** | **CI Ready (`v1.0.0`)** | Automated `.dmg` matrix workflow included |
 | **Android & iOS** | Planned (**v2.0**) | Companion mobile app sharing the same sync protocol |
 
 > **No developer tools required:** End users downloading `.exe` / `.msi` / `.dmg` do **not** need VS Code, Visual Studio Build Tools, Rust, or Node — just double-click and install.
@@ -171,6 +171,7 @@ pnpm tauri:build
 - [x] **v0.3 (Covers & Spatial Canvas):** Custom workspace covers (pixel scenes, gradients, solid/hex, local images), offline Spatial Canvas, and local Weekly Insights
 - [x] **v0.4 (Local MCP & Craft Pass):** Built-in `phour-mcp` stdio server, universal `Ctrl+K` search, `AGENTS.md`, Apple-Design spring polish & accessible `AlertDialog`
 - [x] **v0.5 (Public Release Polish):** Vault Trash Restore, 1-click local `.zip` backup, bundled `phour-mcp.exe` in installers & Windows + macOS `.dmg` release matrix
+- [x] **v1.0 (Public Release):** Cohesive cross-view workspace covers, resizable snap-grid Spatial Canvas, Toast confirmations, `?` Keyboard Shortcuts cheat sheet & live visual QA pass
 - [ ] **v2.0:** Local-first **Mobile companion app** (Android / iOS)
 
 ---

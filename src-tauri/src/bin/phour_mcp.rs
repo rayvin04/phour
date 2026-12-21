@@ -5,7 +5,7 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 const PROTOCOL_VERSION: &str = "2024-11-05";
-const SERVER_VERSION: &str = "0.6.0";
+const SERVER_VERSION: &str = "1.0.0";
 
 fn resolve_profile(workspace_name: Option<&str>) -> Result<Profile, String> {
     let state = storage::load_or_init_profiles()?;
