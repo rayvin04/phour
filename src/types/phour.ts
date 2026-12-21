@@ -1,0 +1,165 @@
+export interface Profile {
+  id: string
+  name: string
+  vaultPath: string
+  accentId: string
+  createdAt: string
+}
+
+export interface ProfilesState {
+  activeProfileId: string
+  profiles: Profile[]
+}
+
+export interface AppSettings {
+  theme: 'dark' | 'light'
+  accentId: string
+  closeToTray: boolean
+  micaEffect: boolean
+  syncBaseUrl: string
+}
+
+export type TaskPriority = 'low' | 'medium' | 'high'
+
+export interface Task {
+  id: string
+  remoteId?: string | null
+  title: string
+  description?: string | null
+  completed: boolean
+  archived: boolean
+  priority: TaskPriority
+  dueDate?: string | null
+  dueTime?: string | null
+  tagIds: string[]
+  estimatedDuration?: number | null
+  completedAt?: string | null
+  notes?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateTaskInput {
+  title: string
+  description?: string
+  priority?: TaskPriority
+  dueDate?: string
+  dueTime?: string
+  tagIds?: string[]
+  estimatedDuration?: number
+  notes?: string
+}
+
+export interface UpdateTaskInput {
+  id: string
+  title?: string
+  description?: string
+  completed?: boolean
+  archived?: boolean
+  priority?: TaskPriority
+  dueDate?: string
+  dueTime?: string
+  tagIds?: string[]
+  estimatedDuration?: number
+  notes?: string
+}
+
+export interface Habit {
+  id: string
+  remoteId?: string | null
+  title: string
+  frequency: 'daily' | 'weekdays' | 'weekly'
+  streak: number
+  completedDates: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FocusSession {
+  id: string
+  remoteId?: string | null
+  duration: number
+  completed: boolean
+  startedAt: string
+  endedAt?: string | null
+  updatedAt: string
+}
+
+export interface NoteItem {
+  id: string
+  remoteId?: string | null
+  title: string
+  fileName: string
+  filePath: string
+  extension: 'md' | 'txt'
+  content: string
+  excerpt: string
+  color: string
+  isSticky: boolean
+  updatedAt: string
+}
+
+export interface StickyWindowState {
+  noteId: string
+  x: number
+  y: number
+  width: number
+  height: number
+  color: string
+  alwaysOnTop: boolean
+  isOpen: boolean
+}
+
+export interface MountedFolder {
+  id: string
+  label: string
+  absPath: string
+  pinned: boolean
+  createdAt: string
+}
+
+export interface FsEntry {
+  name: string
+  path: string
+  isDir: boolean
+  extension: string
+  size: number
+  modifiedAt?: string | null
+  editableInPhour: boolean
+  readableDocx: boolean
+}
+
+export interface DocxBlock {
+  kind: 'h1' | 'h2' | 'h3' | 'list' | 'paragraph'
+  text: string
+}
+
+export interface DocxDocument {
+  fileName: string
+  filePath: string
+  blocks: DocxBlock[]
+  markdown: string
+  wordCount: number
+}
+
+export interface SyncLink {
+  profileId: string
+  remoteWorkspaceId: string
+  remoteWorkspaceName: string
+  lastSyncedAt?: string | null
+}
+
+export interface RemoteWorkspace {
+  id: string
+  name: string
+  visibility?: string | null
+}
+
+export type NavSection =
+  | 'home'
+  | 'tasks'
+  | 'habits'
+  | 'focus'
+  | 'notes'
+  | 'files'
+  | 'settings'

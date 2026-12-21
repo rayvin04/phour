@@ -1,0 +1,261 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub vault_path: String,
+    pub accent_id: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilesState {
+    pub active_profile_id: String,
+    pub profiles: Vec<Profile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub theme: String,        // "dark" | "light"
+    pub accent_id: String,    // "violet" | "ocean" | "moss" | "rose" | "amber" | "slate"
+    pub close_to_tray: bool,
+    pub mica_effect: bool,
+    pub sync_base_url: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            theme: "dark".to_string(),
+            accent_id: "violet".to_string(),
+            close_to_tray: true,
+            mica_effect: true,
+            sync_base_url: "https://phour.r4yv.tech".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Task {
+    pub id: String,
+    pub remote_id: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub completed: bool,
+    pub archived: bool,
+    pub priority: String, // "low" | "medium" | "high"
+    pub due_date: Option<String>,
+    pub due_time: Option<String>,
+    pub tag_ids: Vec<String>,
+    pub estimated_duration: Option<i64>,
+    pub completed_at: Option<String>,
+    pub notes: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTaskInput {
+    pub title: String,
+    pub description: Option<String>,
+    pub priority: Option<String>,
+    pub due_date: Option<String>,
+    pub due_time: Option<String>,
+    pub tag_ids: Option<Vec<String>>,
+    pub estimated_duration: Option<i64>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTaskInput {
+    pub id: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub completed: Option<bool>,
+    pub archived: Option<bool>,
+    pub priority: Option<String>,
+    pub due_date: Option<String>,
+    pub due_time: Option<String>,
+    pub tag_ids: Option<Vec<String>>,
+    pub estimated_duration: Option<i64>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Habit {
+    pub id: String,
+    pub remote_id: Option<String>,
+    pub title: String,
+    pub frequency: String, // "daily" | "weekdays" | "weekly"
+    pub streak: i64,
+    pub completed_dates: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateHabitInput {
+    pub title: String,
+    pub frequency: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusSession {
+    pub id: String,
+    pub remote_id: Option<String>,
+    pub duration: i64, // seconds
+    pub completed: bool,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateFocusSessionInput {
+    pub duration: i64,
+    pub completed: bool,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteItem {
+    pub id: String,
+    pub remote_id: Option<String>,
+    pub title: String,
+    pub file_name: String,
+    pub file_path: String,
+    pub extension: String, // "md" | "txt"
+    pub content: String,
+    pub excerpt: String,
+    pub color: String,
+    pub is_sticky: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateNoteInput {
+    pub title: String,
+    pub content: Option<String>,
+    pub extension: Option<String>,
+    pub color: Option<String>,
+    pub is_sticky: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateNoteInput {
+    pub id: String,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub color: Option<String>,
+    pub is_sticky: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StickyWindowState {
+    pub note_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub color: String,
+    pub always_on_top: bool,
+    pub is_open: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MountedFolder {
+    pub id: String,
+    pub label: String,
+    pub abs_path: String,
+    pub pinned: bool,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FsEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub extension: String,
+    pub size: u64,
+    pub modified_at: Option<String>,
+    pub editable_in_phour: bool,
+    pub readable_docx: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocxBlock {
+    pub kind: String, // "h1" | "h2" | "h3" | "list" | "paragraph"
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocxDocument {
+    pub file_name: String,
+    pub file_path: String,
+    pub blocks: Vec<DocxBlock>,
+    pub markdown: String,
+    pub word_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncLink {
+    pub profile_id: String,
+    pub remote_workspace_id: String,
+    pub remote_workspace_name: String,
+    pub last_synced_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWorkspace {
+    pub id: String,
+    pub name: String,
+    pub visibility: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncDiffSummary {
+    pub push_tasks: usize,
+    pub pull_tasks: usize,
+    pub push_habits: usize,
+    pub pull_habits: usize,
+    pub push_focus: usize,
+    pub pull_focus: usize,
+    pub push_notes: usize,
+    pub pull_notes: usize,
+    pub conflicts: Vec<SyncConflict>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncConflict {
+    pub entity_type: String,
+    pub local_id: String,
+    pub remote_id: String,
+    pub title: String,
+    pub local_updated_at: String,
+    pub remote_updated_at: String,
+}

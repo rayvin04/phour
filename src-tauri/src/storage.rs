@@ -1,0 +1,1206 @@
+use crate::models::{
+    AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
+    FocusSession, Habit, MountedFolder, NoteItem, Profile, ProfilesState, StickyWindowState,
+    SyncLink, Task, UpdateNoteInput, UpdateTaskInput,
+};
+use chrono::{NaiveDate, Utc};
+use directories::UserDirs;
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+pub fn now_iso() -> String {
+    Utc::now().to_rfc3339()
+}
+
+pub fn default_phour_root() -> PathBuf {
+    if let Some(dirs) = UserDirs::new() {
+        if let Some(docs) = dirs.document_dir() {
+            return docs.join("Phour");
+        }
+        return dirs.home_dir().join("Phour");
+    }
+    PathBuf::from("Phour")
+}
+
+fn registry_path() -> PathBuf {
+    default_phour_root().join("profiles.json")
+}
+
+fn settings_path() -> PathBuf {
+    default_phour_root().join("settings.json")
+}
+
+pub fn load_or_init_profiles() -> Result<ProfilesState, String> {
+    let root = default_phour_root();
+    fs::create_dir_all(&root).map_err(|e| format!("Failed creating Phour root folder: {}", e))?;
+
+    let reg_path = registry_path();
+    if reg_path.exists() {
+        let raw = fs::read_to_string(&reg_path)
+            .map_err(|e| format!("Failed reading profiles.json: {}", e))?;
+        if let Ok(state) = serde_json::from_str::<ProfilesState>(&raw) {
+            if !state.profiles.is_empty() {
+                for profile in &state.profiles {
+                    let _ = ensure_profile_layout(Path::new(&profile.vault_path));
+                }
+                return Ok(state);
+            }
+        }
+    }
+
+    let personal_dir = root.join("Personal");
+    ensure_profile_layout(&personal_dir)?;
+
+    let profile = Profile {
+        id: Uuid::new_v4().to_string(),
+        name: "Personal".to_string(),
+        vault_path: personal_dir.to_string_lossy().to_string(),
+        accent_id: "violet".to_string(),
+        created_at: now_iso(),
+    };
+
+    let state = ProfilesState {
+        active_profile_id: profile.id.clone(),
+        profiles: vec![profile],
+    };
+    save_profiles_state(&state)?;
+
+    // Seed one friendly starter welcome note so the vault immediately feels alive
+    let conn = open_profile_db(Path::new(&state.profiles[0].vault_path))?;
+    seed_starter_vault(&conn, Path::new(&state.profiles[0].vault_path))?;
+
+    Ok(state)
+}
+
+pub fn save_profiles_state(state: &ProfilesState) -> Result<(), String> {
+    let root = default_phour_root();
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
+    fs::write(registry_path(), json).map_err(|e| e.to_string())
+}
+
+pub fn load_settings() -> AppSettings {
+    let path = settings_path();
+    if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(settings) = serde_json::from_str::<AppSettings>(&raw) {
+            return settings;
+        }
+    }
+    AppSettings::default()
+}
+
+pub fn save_settings(settings: &AppSettings) -> Result<(), String> {
+    let root = default_phour_root();
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(settings_path(), json).map_err(|e| e.to_string())
+}
+
+pub fn ensure_profile_layout(vault_path: &Path) -> Result<(), String> {
+    fs::create_dir_all(vault_path.join("notes"))
+        .map_err(|e| format!("Failed creating notes folder: {}", e))?;
+    fs::create_dir_all(vault_path.join("stickies"))
+        .map_err(|e| format!("Failed creating stickies folder: {}", e))?;
+    fs::create_dir_all(vault_path.join(".phour"))
+        .map_err(|e| format!("Failed creating .phour folder: {}", e))?;
+    let _ = open_profile_db(vault_path)?;
+    Ok(())
+}
+
+pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
+    let db_path = vault_path.join(".phour").join("phour.db");
+    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening SQLite DB: {}", e))?;
+    conn.execute_batch(
+        "
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
+
+        CREATE TABLE IF NOT EXISTS tasks (
+            id TEXT PRIMARY KEY,
+            remote_id TEXT,
+            title TEXT NOT NULL,
+            description TEXT,
+            completed INTEGER NOT NULL DEFAULT 0,
+            archived INTEGER NOT NULL DEFAULT 0,
+            priority TEXT NOT NULL DEFAULT 'medium',
+            due_date TEXT,
+            due_time TEXT,
+            tag_ids_json TEXT NOT NULL DEFAULT '[]',
+            estimated_duration INTEGER,
+            completed_at TEXT,
+            notes TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS habits (
+            id TEXT PRIMARY KEY,
+            remote_id TEXT,
+            title TEXT NOT NULL,
+            frequency TEXT NOT NULL DEFAULT 'daily',
+            streak INTEGER NOT NULL DEFAULT 0,
+            completed_dates_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS focus_sessions (
+            id TEXT PRIMARY KEY,
+            remote_id TEXT,
+            duration INTEGER NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 1,
+            started_at TEXT NOT NULL,
+            ended_at TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS notes_index (
+            id TEXT PRIMARY KEY,
+            remote_id TEXT,
+            title TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            file_path TEXT NOT NULL UNIQUE,
+            extension TEXT NOT NULL DEFAULT 'md',
+            color TEXT NOT NULL DEFAULT 'default',
+            is_sticky INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS sticky_windows (
+            note_id TEXT PRIMARY KEY,
+            x REAL NOT NULL DEFAULT 120,
+            y REAL NOT NULL DEFAULT 120,
+            width REAL NOT NULL DEFAULT 300,
+            height REAL NOT NULL DEFAULT 320,
+            color TEXT NOT NULL DEFAULT 'amber',
+            always_on_top INTEGER NOT NULL DEFAULT 1,
+            is_open INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS mounted_folders (
+            id TEXT PRIMARY KEY,
+            label TEXT NOT NULL,
+            abs_path TEXT NOT NULL UNIQUE,
+            pinned INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sync_links (
+            profile_id TEXT PRIMARY KEY,
+            remote_workspace_id TEXT NOT NULL,
+            remote_workspace_name TEXT NOT NULL,
+            last_synced_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS sync_tombstones (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            remote_id TEXT,
+            deleted_at TEXT NOT NULL
+        );
+        ",
+    )
+    .map_err(|e| format!("Failed migrating SQLite schema: {}", e))?;
+    Ok(conn)
+}
+
+fn seed_starter_vault(conn: &Connection, vault_path: &Path) -> Result<(), String> {
+    let notes_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM notes_index", [], |r| r.get(0))
+        .unwrap_or(0);
+    if notes_count > 0 {
+        return Ok(());
+    }
+
+    let welcome_content = "# Welcome to Phour Desktop\n\nEverything here lives privately on your computer.\n\n- **Notes** are plain `.md` and `.txt` files inside your local vault folder.\n- **Tasks & Habits** run instantaneously from your local SQLite store (`phour.db`).\n- **Sticky Notes & Widgets** float directly on your Windows desktop (`Ctrl+Alt+N`).\n- **Files** lets you mount and browse real project folders on your PC.\n- **Optional Cloud Sync** in Settings connects to `phour.r4yv.tech` whenever you choose.\n";
+
+    let _ = create_note(
+        conn,
+        vault_path,
+        CreateNoteInput {
+            title: "Welcome to Phour".to_string(),
+            content: Some(welcome_content.to_string()),
+            extension: Some("md".to_string()),
+            color: Some("default".to_string()),
+            is_sticky: Some(false),
+        },
+    );
+
+    let today = Utc::now().format("%Y-%m-%d").to_string();
+    let _ = create_task(
+        conn,
+        CreateTaskInput {
+            title: "Pop out a sticky note with Ctrl+Alt+N".to_string(),
+            description: Some("Try pinning a quick note or opening the Today widget.".to_string()),
+            priority: Some("medium".to_string()),
+            due_date: Some(today.clone()),
+            due_time: None,
+            tag_ids: Some(vec!["desktop".to_string()]),
+            estimated_duration: Some(15),
+            notes: None,
+        },
+    );
+
+    let _ = create_task(
+        conn,
+        CreateTaskInput {
+            title: "Mount a local project folder in Files".to_string(),
+            description: Some("Browse .md, .txt, and .docx documents right on your PC.".to_string()),
+            priority: Some("low".to_string()),
+            due_date: Some(today),
+            due_time: None,
+            tag_ids: Some(vec!["workspace".to_string()]),
+            estimated_duration: Some(10),
+            notes: None,
+        },
+    );
+
+    let _ = create_habit(
+        conn,
+        CreateHabitInput {
+            title: "25m deep focus block".to_string(),
+            frequency: Some("daily".to_string()),
+        },
+    );
+
+    Ok(())
+}
+
+pub fn get_active_profile(state: &ProfilesState) -> Result<Profile, String> {
+    state
+        .profiles
+        .iter()
+        .find(|p| p.id == state.active_profile_id)
+        .or_else(|| state.profiles.first())
+        .cloned()
+        .ok_or_else(|| "No active profile found".to_string())
+}
+
+pub fn create_profile(
+    state: &mut ProfilesState,
+    name: String,
+    custom_path: Option<String>,
+    accent_id: Option<String>,
+) -> Result<Profile, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Profile name cannot be empty".to_string());
+    }
+
+    let safe_folder = sanitize_filename(trimmed);
+    let vault_path = match custom_path {
+        Some(p) if !p.trim().is_empty() => PathBuf::from(p.trim()),
+        _ => default_phour_root().join(safe_folder),
+    };
+
+    ensure_profile_layout(&vault_path)?;
+
+    let profile = Profile {
+        id: Uuid::new_v4().to_string(),
+        name: trimmed.to_string(),
+        vault_path: vault_path.to_string_lossy().to_string(),
+        accent_id: accent_id.unwrap_or_else(|| "violet".to_string()),
+        created_at: now_iso(),
+    };
+
+    state.active_profile_id = profile.id.clone();
+    state.profiles.push(profile.clone());
+    save_profiles_state(state)?;
+    Ok(profile)
+}
+
+// ---------------------------------------------------------------------------
+// Tasks CRUD
+// ---------------------------------------------------------------------------
+
+pub fn list_tasks(conn: &Connection) -> Result<Vec<Task>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, remote_id, title, description, completed, archived, priority,
+                    due_date, due_time, tag_ids_json, estimated_duration, completed_at,
+                    notes, created_at, updated_at
+             FROM tasks
+             WHERE deleted_at IS NULL
+             ORDER BY completed ASC, created_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            let tags_json: String = row.get(9)?;
+            let tag_ids: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
+            Ok(Task {
+                id: row.get(0)?,
+                remote_id: row.get(1)?,
+                title: row.get(2)?,
+                description: row.get(3)?,
+                completed: row.get::<_, i64>(4)? != 0,
+                archived: row.get::<_, i64>(5)? != 0,
+                priority: row.get(6)?,
+                due_date: row.get(7)?,
+                due_time: row.get(8)?,
+                tag_ids,
+                estimated_duration: row.get(10)?,
+                completed_at: row.get(11)?,
+                notes: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for item in rows {
+        result.push(item.map_err(|e| e.to_string())?);
+    }
+    Ok(result)
+}
+
+pub fn create_task(conn: &Connection, input: CreateTaskInput) -> Result<Task, String> {
+    let title = input.title.trim().to_string();
+    if title.is_empty() {
+        return Err("Task title cannot be empty".to_string());
+    }
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let priority = input.priority.unwrap_or_else(|| "medium".to_string());
+    let tag_ids = input.tag_ids.unwrap_or_default();
+    let tags_json = serde_json::to_string(&tag_ids).unwrap_or_else(|_| "[]".to_string());
+
+    conn.execute(
+        "INSERT INTO tasks (id, title, description, completed, archived, priority, due_date, due_time, tag_ids_json, estimated_duration, notes, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+        params![
+            id,
+            title,
+            input.description,
+            priority,
+            input.due_date,
+            input.due_time,
+            tags_json,
+            input.estimated_duration,
+            input.notes,
+            now
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(Task {
+        id,
+        remote_id: None,
+        title,
+        description: input.description,
+        completed: false,
+        archived: false,
+        priority,
+        due_date: input.due_date,
+        due_time: input.due_time,
+        tag_ids,
+        estimated_duration: input.estimated_duration,
+        completed_at: None,
+        notes: input.notes,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+pub fn update_task(conn: &Connection, input: UpdateTaskInput) -> Result<Task, String> {
+    let mut existing = list_tasks(conn)?
+        .into_iter()
+        .find(|t| t.id == input.id)
+        .ok_or_else(|| "Task not found".to_string())?;
+
+    if let Some(title) = input.title {
+        existing.title = title.trim().to_string();
+    }
+    if let Some(description) = input.description {
+        existing.description = if description.is_empty() { None } else { Some(description) };
+    }
+    if let Some(completed) = input.completed {
+        existing.completed = completed;
+        existing.completed_at = if completed { Some(now_iso()) } else { None };
+    }
+    if let Some(archived) = input.archived {
+        existing.archived = archived;
+    }
+    if let Some(priority) = input.priority {
+        existing.priority = priority;
+    }
+    if let Some(due_date) = input.due_date {
+        existing.due_date = if due_date.is_empty() { None } else { Some(due_date) };
+    }
+    if let Some(due_time) = input.due_time {
+        existing.due_time = if due_time.is_empty() { None } else { Some(due_time) };
+    }
+    if let Some(tag_ids) = input.tag_ids {
+        existing.tag_ids = tag_ids;
+    }
+    if let Some(estimated_duration) = input.estimated_duration {
+        existing.estimated_duration = Some(estimated_duration);
+    }
+    if let Some(notes) = input.notes {
+        existing.notes = if notes.is_empty() { None } else { Some(notes) };
+    }
+
+    existing.updated_at = now_iso();
+    let tags_json = serde_json::to_string(&existing.tag_ids).unwrap_or_else(|_| "[]".to_string());
+
+    conn.execute(
+        "UPDATE tasks
+         SET title = ?2, description = ?3, completed = ?4, archived = ?5, priority = ?6,
+             due_date = ?7, due_time = ?8, tag_ids_json = ?9, estimated_duration = ?10,
+             completed_at = ?11, notes = ?12, updated_at = ?13
+         WHERE id = ?1",
+        params![
+            existing.id,
+            existing.title,
+            existing.description,
+            if existing.completed { 1 } else { 0 },
+            if existing.archived { 1 } else { 0 },
+            existing.priority,
+            existing.due_date,
+            existing.due_time,
+            tags_json,
+            existing.estimated_duration,
+            existing.completed_at,
+            existing.notes,
+            existing.updated_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(existing)
+}
+
+pub fn delete_task(conn: &Connection, id: &str) -> Result<(), String> {
+    let now = now_iso();
+    let remote_id: Option<String> = conn
+        .query_row("SELECT remote_id FROM tasks WHERE id = ?1", params![id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+
+    conn.execute(
+        "UPDATE tasks SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    record_tombstone(conn, "task", id, remote_id.as_deref(), &now)
+}
+
+// ---------------------------------------------------------------------------
+// Habits CRUD
+// ---------------------------------------------------------------------------
+
+pub fn list_habits(conn: &Connection) -> Result<Vec<Habit>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, remote_id, title, frequency, streak, completed_dates_json, created_at, updated_at
+             FROM habits
+             WHERE deleted_at IS NULL
+             ORDER BY created_at ASC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            let dates_json: String = row.get(5)?;
+            let completed_dates: Vec<String> = serde_json::from_str(&dates_json).unwrap_or_default();
+            let streak = compute_streak(&completed_dates);
+            Ok(Habit {
+                id: row.get(0)?,
+                remote_id: row.get(1)?,
+                title: row.get(2)?,
+                frequency: row.get(3)?,
+                streak,
+                completed_dates,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for item in rows {
+        result.push(item.map_err(|e| e.to_string())?);
+    }
+    Ok(result)
+}
+
+pub fn create_habit(conn: &Connection, input: CreateHabitInput) -> Result<Habit, String> {
+    let title = input.title.trim().to_string();
+    if title.is_empty() {
+        return Err("Habit title cannot be empty".to_string());
+    }
+    let id = Uuid::new_v4().to_string();
+    let frequency = input.frequency.unwrap_or_else(|| "daily".to_string());
+    let now = now_iso();
+
+    conn.execute(
+        "INSERT INTO habits (id, title, frequency, streak, completed_dates_json, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 0, '[]', ?4, ?4)",
+        params![id, title, frequency, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(Habit {
+        id,
+        remote_id: None,
+        title,
+        frequency,
+        streak: 0,
+        completed_dates: Vec::new(),
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+pub fn toggle_habit_date(conn: &Connection, id: &str, date_iso: &str) -> Result<Habit, String> {
+    let mut habit = list_habits(conn)?
+        .into_iter()
+        .find(|h| h.id == id)
+        .ok_or_else(|| "Habit not found".to_string())?;
+
+    if let Some(pos) = habit.completed_dates.iter().position(|d| d == date_iso) {
+        habit.completed_dates.remove(pos);
+    } else {
+        habit.completed_dates.push(date_iso.to_string());
+        habit.completed_dates.sort();
+        habit.completed_dates.dedup();
+    }
+
+    habit.streak = compute_streak(&habit.completed_dates);
+    habit.updated_at = now_iso();
+    let dates_json =
+        serde_json::to_string(&habit.completed_dates).unwrap_or_else(|_| "[]".to_string());
+
+    conn.execute(
+        "UPDATE habits SET streak = ?2, completed_dates_json = ?3, updated_at = ?4 WHERE id = ?1",
+        params![habit.id, habit.streak, dates_json, habit.updated_at],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(habit)
+}
+
+pub fn delete_habit(conn: &Connection, id: &str) -> Result<(), String> {
+    let now = now_iso();
+    let remote_id: Option<String> = conn
+        .query_row("SELECT remote_id FROM habits WHERE id = ?1", params![id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+
+    conn.execute(
+        "UPDATE habits SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    record_tombstone(conn, "habit", id, remote_id.as_deref(), &now)
+}
+
+fn compute_streak(dates: &[String]) -> i64 {
+    let set: HashSet<&str> = dates.iter().map(|s| s.as_str()).collect();
+    let mut cursor = Utc::now().date_naive();
+    let today_str = cursor.format("%Y-%m-%d").to_string();
+
+    if !set.contains(today_str.as_str()) {
+        if let Some(yesterday) = cursor.pred_opt() {
+            cursor = yesterday;
+        }
+    }
+
+    let mut streak = 0i64;
+    loop {
+        let key = cursor.format("%Y-%m-%d").to_string();
+        if set.contains(key.as_str()) {
+            streak += 1;
+            match cursor.pred_opt() {
+                Some(prev) => cursor = prev,
+                None => break,
+            }
+        } else {
+            break;
+        }
+    }
+    let _ = NaiveDate::from_ymd_opt(2026, 1, 1);
+    streak
+}
+
+// ---------------------------------------------------------------------------
+// Focus Sessions
+// ---------------------------------------------------------------------------
+
+pub fn list_focus_sessions(conn: &Connection) -> Result<Vec<FocusSession>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, remote_id, duration, completed, started_at, ended_at, updated_at
+             FROM focus_sessions
+             ORDER BY started_at DESC
+             LIMIT 100",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(FocusSession {
+                id: row.get(0)?,
+                remote_id: row.get(1)?,
+                duration: row.get(2)?,
+                completed: row.get::<_, i64>(3)? != 0,
+                started_at: row.get(4)?,
+                ended_at: row.get(5)?,
+                updated_at: row.get(6)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for item in rows {
+        result.push(item.map_err(|e| e.to_string())?);
+    }
+    Ok(result)
+}
+
+pub fn create_focus_session(
+    conn: &Connection,
+    input: CreateFocusSessionInput,
+) -> Result<FocusSession, String> {
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    conn.execute(
+        "INSERT INTO focus_sessions (id, duration, completed, started_at, ended_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            id,
+            input.duration,
+            if input.completed { 1 } else { 0 },
+            input.started_at,
+            input.ended_at,
+            now
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(FocusSession {
+        id,
+        remote_id: None,
+        duration: input.duration,
+        completed: input.completed,
+        started_at: input.started_at,
+        ended_at: input.ended_at,
+        updated_at: now,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Vault Notes (.md / .txt real files on disk + SQLite index)
+// ---------------------------------------------------------------------------
+
+pub fn sync_vault_files_to_index(conn: &Connection, vault_path: &Path) -> Result<(), String> {
+    for (subdir, is_sticky) in [("notes", false), ("stickies", true)] {
+        let dir = vault_path.join(subdir);
+        if !dir.exists() {
+            continue;
+        }
+        let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if ext != "md" && ext != "txt" {
+                continue;
+            }
+            let path_str = path.to_string_lossy().to_string();
+            let exists: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM notes_index WHERE file_path = ?1",
+                    params![path_str],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+
+            if exists.is_none() {
+                let file_name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Untitled.md")
+                    .to_string();
+                let title = path
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("Untitled")
+                    .to_string();
+                let id = Uuid::new_v4().to_string();
+                let now = now_iso();
+                let color = if is_sticky { "amber" } else { "default" };
+                let _ = conn.execute(
+                    "INSERT INTO notes_index (id, title, file_name, file_path, extension, color, is_sticky, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        id,
+                        title,
+                        file_name,
+                        path_str,
+                        ext,
+                        color,
+                        if is_sticky { 1 } else { 0 },
+                        now
+                    ],
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn list_notes(conn: &Connection, vault_path: &Path) -> Result<Vec<NoteItem>, String> {
+    sync_vault_files_to_index(conn, vault_path)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, remote_id, title, file_name, file_path, extension, color, is_sticky, updated_at
+             FROM notes_index
+             WHERE deleted_at IS NULL
+             ORDER BY updated_at DESC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+                row.get::<_, i64>(7)? != 0,
+                row.get::<_, String>(8)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for row in rows {
+        let (id, remote_id, title, file_name, file_path, extension, color, is_sticky, updated_at) =
+            row.map_err(|e| e.to_string())?;
+        if !Path::new(&file_path).exists() {
+            continue;
+        }
+        let content = fs::read_to_string(&file_path).unwrap_or_default();
+        let excerpt = build_excerpt(&content);
+        result.push(NoteItem {
+            id,
+            remote_id,
+            title,
+            file_name,
+            file_path,
+            extension,
+            content,
+            excerpt,
+            color,
+            is_sticky,
+            updated_at,
+        });
+    }
+    Ok(result)
+}
+
+pub fn get_note(conn: &Connection, id: &str) -> Result<NoteItem, String> {
+    let row = conn
+        .query_row(
+            "SELECT id, remote_id, title, file_name, file_path, extension, color, is_sticky, updated_at
+             FROM notes_index WHERE id = ?1 AND deleted_at IS NULL",
+            params![id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, i64>(7)? != 0,
+                    r.get::<_, String>(8)?,
+                ))
+            },
+        )
+        .map_err(|_| "Note not found".to_string())?;
+
+    let content = fs::read_to_string(&row.4).unwrap_or_default();
+    let excerpt = build_excerpt(&content);
+    Ok(NoteItem {
+        id: row.0,
+        remote_id: row.1,
+        title: row.2,
+        file_name: row.3,
+        file_path: row.4,
+        extension: row.5,
+        content,
+        excerpt,
+        color: row.6,
+        is_sticky: row.7,
+        updated_at: row.8,
+    })
+}
+
+pub fn create_note(
+    conn: &Connection,
+    vault_path: &Path,
+    input: CreateNoteInput,
+) -> Result<NoteItem, String> {
+    let title = if input.title.trim().is_empty() {
+        "Untitled note".to_string()
+    } else {
+        input.title.trim().to_string()
+    };
+    let ext = match input.extension.as_deref() {
+        Some("txt") => "txt".to_string(),
+        _ => "md".to_string(),
+    };
+    let is_sticky = input.is_sticky.unwrap_or(false);
+    let color = input.color.unwrap_or_else(|| {
+        if is_sticky {
+            "amber".to_string()
+        } else {
+            "default".to_string()
+        }
+    });
+    let content = input.content.unwrap_or_default();
+    let folder = vault_path.join(if is_sticky { "stickies" } else { "notes" });
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+
+    let base_slug = sanitize_filename(&title);
+    let mut candidate = folder.join(format!("{}.{}", base_slug, ext));
+    let mut counter = 2usize;
+    while candidate.exists() {
+        candidate = folder.join(format!("{} {}.{}", base_slug, counter, ext));
+        counter += 1;
+    }
+
+    fs::write(&candidate, &content).map_err(|e| format!("Failed writing note file: {}", e))?;
+
+    let id = Uuid::new_v4().to_string();
+    let file_name = candidate
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Untitled.md")
+        .to_string();
+    let file_path = candidate.to_string_lossy().to_string();
+    let now = now_iso();
+
+    conn.execute(
+        "INSERT INTO notes_index (id, title, file_name, file_path, extension, color, is_sticky, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            title,
+            file_name,
+            file_path,
+            ext,
+            color,
+            if is_sticky { 1 } else { 0 },
+            now
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(NoteItem {
+        id,
+        remote_id: None,
+        title,
+        file_name,
+        file_path,
+        extension: ext,
+        excerpt: build_excerpt(&content),
+        content,
+        color,
+        is_sticky,
+        updated_at: now,
+    })
+}
+
+pub fn update_note(conn: &Connection, input: UpdateNoteInput) -> Result<NoteItem, String> {
+    let mut note = get_note(conn, &input.id)?;
+
+    if let Some(title) = input.title {
+        let trimmed = title.trim();
+        if !trimmed.is_empty() {
+            note.title = trimmed.to_string();
+        }
+    }
+    if let Some(content) = input.content {
+        fs::write(&note.file_path, &content)
+            .map_err(|e| format!("Failed saving note to disk: {}", e))?;
+        note.content = content;
+        note.excerpt = build_excerpt(&note.content);
+    }
+    if let Some(color) = input.color {
+        note.color = color;
+    }
+    if let Some(is_sticky) = input.is_sticky {
+        note.is_sticky = is_sticky;
+    }
+
+    note.updated_at = now_iso();
+    conn.execute(
+        "UPDATE notes_index SET title = ?2, color = ?3, is_sticky = ?4, updated_at = ?5 WHERE id = ?1",
+        params![
+            note.id,
+            note.title,
+            note.color,
+            if note.is_sticky { 1 } else { 0 },
+            note.updated_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(note)
+}
+
+pub fn delete_note(conn: &Connection, id: &str) -> Result<(), String> {
+    let note = get_note(conn, id)?;
+    let now = now_iso();
+
+    if Path::new(&note.file_path).exists() {
+        let _ = fs::remove_file(&note.file_path);
+    }
+
+    conn.execute(
+        "UPDATE notes_index SET deleted_at = ?2, updated_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let _ = conn.execute("DELETE FROM sticky_windows WHERE note_id = ?1", params![id]);
+
+    record_tombstone(conn, "note", id, note.remote_id.as_deref(), &now)
+}
+
+// ---------------------------------------------------------------------------
+// Sticky Windows State
+// ---------------------------------------------------------------------------
+
+pub fn get_sticky_state(conn: &Connection, note_id: &str) -> Result<Option<StickyWindowState>, String> {
+    conn.query_row(
+        "SELECT note_id, x, y, width, height, color, always_on_top, is_open
+         FROM sticky_windows WHERE note_id = ?1",
+        params![note_id],
+        |row| {
+            Ok(StickyWindowState {
+                note_id: row.get(0)?,
+                x: row.get(1)?,
+                y: row.get(2)?,
+                width: row.get(3)?,
+                height: row.get(4)?,
+                color: row.get(5)?,
+                always_on_top: row.get::<_, i64>(6)? != 0,
+                is_open: row.get::<_, i64>(7)? != 0,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+pub fn upsert_sticky_state(conn: &Connection, state: &StickyWindowState) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sticky_windows (note_id, x, y, width, height, color, always_on_top, is_open)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(note_id) DO UPDATE SET
+            x = excluded.x,
+            y = excluded.y,
+            width = excluded.width,
+            height = excluded.height,
+            color = excluded.color,
+            always_on_top = excluded.always_on_top,
+            is_open = excluded.is_open",
+        params![
+            state.note_id,
+            state.x,
+            state.y,
+            state.width,
+            state.height,
+            state.color,
+            if state.always_on_top { 1 } else { 0 },
+            if state.is_open { 1 } else { 0 }
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Mounted PC Folders (Local Files Workspace)
+// ---------------------------------------------------------------------------
+
+pub fn list_mounted_folders(conn: &Connection) -> Result<Vec<MountedFolder>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, label, abs_path, pinned, created_at
+             FROM mounted_folders
+             ORDER BY pinned DESC, created_at ASC",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(MountedFolder {
+                id: row.get(0)?,
+                label: row.get(1)?,
+                abs_path: row.get(2)?,
+                pinned: row.get::<_, i64>(3)? != 0,
+                created_at: row.get(4)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut result = Vec::new();
+    for item in rows {
+        result.push(item.map_err(|e| e.to_string())?);
+    }
+    Ok(result)
+}
+
+pub fn mount_folder(conn: &Connection, abs_path: &str, label: Option<String>) -> Result<MountedFolder, String> {
+    let p = Path::new(abs_path);
+    if !p.exists() || !p.is_dir() {
+        return Err("Selected path is not a valid folder".to_string());
+    }
+    let resolved_label = label
+        .filter(|l| !l.trim().is_empty())
+        .unwrap_or_else(|| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Folder")
+                .to_string()
+        });
+
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    conn.execute(
+        "INSERT OR REPLACE INTO mounted_folders (id, label, abs_path, pinned, created_at)
+         VALUES (?1, ?2, ?3, 1, ?4)",
+        params![id, resolved_label, abs_path, now],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(MountedFolder {
+        id,
+        label: resolved_label,
+        abs_path: abs_path.to_string(),
+        pinned: true,
+        created_at: now,
+    })
+}
+
+pub fn unmount_folder(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM mounted_folders WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Sync Links & Tombstones
+// ---------------------------------------------------------------------------
+
+pub fn get_sync_link(conn: &Connection, profile_id: &str) -> Result<Option<SyncLink>, String> {
+    conn.query_row(
+        "SELECT profile_id, remote_workspace_id, remote_workspace_name, last_synced_at
+         FROM sync_links WHERE profile_id = ?1",
+        params![profile_id],
+        |r| {
+            Ok(SyncLink {
+                profile_id: r.get(0)?,
+                remote_workspace_id: r.get(1)?,
+                remote_workspace_name: r.get(2)?,
+                last_synced_at: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
+pub fn save_sync_link(conn: &Connection, link: &SyncLink) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_links (profile_id, remote_workspace_id, remote_workspace_name, last_synced_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(profile_id) DO UPDATE SET
+            remote_workspace_id = excluded.remote_workspace_id,
+            remote_workspace_name = excluded.remote_workspace_name,
+            last_synced_at = excluded.last_synced_at",
+        params![
+            link.profile_id,
+            link.remote_workspace_id,
+            link.remote_workspace_name,
+            link.last_synced_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn record_tombstone(
+    conn: &Connection,
+    entity_type: &str,
+    entity_id: &str,
+    remote_id: Option<&str>,
+    deleted_at: &str,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sync_tombstones (entity_type, entity_id, remote_id, deleted_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![entity_type, entity_id, remote_id, deleted_at],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "Untitled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn build_excerpt(content: &str) -> String {
+    let line = content
+        .lines()
+        .map(|l| l.trim().trim_start_matches('#').trim_start_matches('-').trim())
+        .find(|l| !l.is_empty())
+        .unwrap_or("Empty note");
+    if line.chars().count() > 120 {
+        let short: String = line.chars().take(117).collect();
+        format!("{}...", short)
+    } else {
+        line.to_string()
+    }
+}

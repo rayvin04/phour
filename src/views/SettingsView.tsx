@@ -1,0 +1,374 @@
+import {
+  Cloud,
+  ExternalLink,
+  FolderOpen,
+  KeyRound,
+  LayoutGrid,
+  Plus,
+  RefreshCw,
+  StickyNote,
+  Unlink,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { phourApi } from '@/lib/phour-bridge'
+import { ACCENT_PRESETS } from '@/lib/theme'
+import type {
+  AppSettings,
+  Profile,
+  RemoteWorkspace,
+  SyncLink,
+} from '@/types/phour'
+
+interface SettingsViewProps {
+  profiles: Profile[]
+  activeProfile: Profile | undefined
+  settings: AppSettings
+  onSwitchProfile: (id: string) => void
+  onCreateProfile: (name: string) => Promise<void>
+  onUpdateSettings: (next: AppSettings) => Promise<void>
+  onToggleWidget: (kind: 'todo' | 'habits') => void
+  onNewSticky: () => void
+}
+
+export function SettingsView({
+  profiles,
+  activeProfile,
+  settings,
+  onSwitchProfile,
+  onCreateProfile,
+  onUpdateSettings,
+  onToggleWidget,
+  onNewSticky,
+}: SettingsViewProps) {
+  const [newProfileName, setNewProfileName] = useState('')
+  const [connected, setConnected] = useState(false)
+  const [manualToken, setManualToken] = useState('')
+  const [syncLink, setSyncLink] = useState<SyncLink | null>(null)
+  const [remoteWorkspaces, setRemoteWorkspaces] = useState<RemoteWorkspace[]>([])
+  const [syncMessage, setSyncMessage] = useState<string | null>(null)
+  const [busySync, setBusySync] = useState(false)
+
+  const refreshSync = async () => {
+    const [hasTok, link] = await Promise.all([
+      phourApi.hasSyncToken(),
+      phourApi.getSyncLink(),
+    ])
+    setConnected(hasTok)
+    setSyncLink(link)
+  }
+
+  useEffect(() => {
+    void refreshSync()
+  }, [activeProfile?.id])
+
+  const handleCreateProfile = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newProfileName.trim()) return
+    await onCreateProfile(newProfileName.trim())
+    setNewProfileName('')
+  }
+
+  const handleConnectBrowser = async () => {
+    const base = settings.syncBaseUrl.replace(/\/$/, '')
+    await phourApi.openExternalUrl(`${base}/connect-desktop`)
+    setSyncMessage('Approve access in your browser to receive your phour:// deep-link token, or paste it below.')
+  }
+
+  const handleSaveManualToken = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!manualToken.trim()) return
+    await phourApi.saveSyncToken(manualToken.trim())
+    setManualToken('')
+    setSyncMessage('Sync token saved securely in Windows Credential Manager.')
+    await refreshSync()
+  }
+
+  const handleLoadWorkspaces = async () => {
+    setBusySync(true)
+    setSyncMessage(null)
+    try {
+      const list = await phourApi.fetchRemoteWorkspaces()
+      setRemoteWorkspaces(list)
+      if (list.length === 0) setSyncMessage('No workspaces returned from Phour Web.')
+    } catch (err) {
+      setSyncMessage(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusySync(false)
+    }
+  }
+
+  return (
+    <div className="workspace-inner">
+      <div className="hero-banner">
+        <div>
+          <h1 className="pixel-heading">Settings</h1>
+          <p className="banner-sub">Offline local profiles, Windows widgets, and optional Phour Web bridge</p>
+        </div>
+      </div>
+
+      {/* 1. Local Profiles */}
+      <section className="card stack" style={{ gap: 14 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">Local Profiles (100% Offline)</h2>
+          <span className="pill">{profiles.length} on this PC</span>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {profiles.map((p) => {
+            const isActive = p.id === activeProfile?.id
+            return (
+              <div key={p.id} className="row-item">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="row-title">
+                    {p.name}{' '}
+                    {isActive && (
+                      <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 6 }}>
+                        Active
+                      </span>
+                    )}
+                  </div>
+                  <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                    {p.vaultPath}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void phourApi.openInOs(p.vaultPath)}
+                >
+                  <FolderOpen size={13} />
+                  <span>Open folder</span>
+                </button>
+                {!isActive && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => onSwitchProfile(p.id)}
+                  >
+                    Switch
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+
+        <form onSubmit={handleCreateProfile} style={{ display: 'flex', gap: 8 }}>
+          <input
+            className="input"
+            placeholder="New local profile name (e.g., Work, School)..."
+            value={newProfileName}
+            onChange={(e) => setNewProfileName(e.target.value)}
+          />
+          <button type="submit" className="btn btn-primary">
+            <Plus size={14} />
+            <span>Create profile</span>
+          </button>
+        </form>
+      </section>
+
+      {/* 2. Windows Widgets & Tray */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">Windows Widgets & System Tray</h2>
+          <span className="pill mono">Ctrl+Alt+N · Quick Sticky</span>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={onNewSticky}>
+            <StickyNote size={13} style={{ color: 'var(--amber)' }} />
+            <span>New Sticky Note</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onToggleWidget('todo')}>
+            <LayoutGrid size={13} style={{ color: 'var(--cyan)' }} />
+            <span>Toggle Today Widget</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => onToggleWidget('habits')}>
+            <LayoutGrid size={13} style={{ color: 'var(--emerald)' }} />
+            <span>Toggle Habits Widget</span>
+          </button>
+        </div>
+
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 13,
+            color: 'var(--text-secondary)',
+            paddingTop: 4,
+          }}
+        >
+          <span>Minimize to Windows System Tray when closing the main window</span>
+          <input
+            type="checkbox"
+            checked={settings.closeToTray}
+            onChange={(e) =>
+              void onUpdateSettings({ ...settings, closeToTray: e.target.checked })
+            }
+          />
+        </label>
+      </section>
+
+      {/* 3. Explicit Phour Web Sync Bridge */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <Cloud size={15} style={{ color: 'var(--accent)' }} />
+            <span>Phour Web Cloud Bridge (Optional)</span>
+          </h2>
+          <span className="pill">
+            {connected ? 'Connected (Credential Manager)' : 'Offline only'}
+          </span>
+        </div>
+
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+          Explicitly push or pull Tasks, Habits, Focus sessions, and Vault notes with{' '}
+          <strong style={{ color: 'var(--text-primary)' }}>phour.r4yv.tech</strong>. Mounted PC folders
+          and local binary files never leave your computer.
+        </p>
+
+        {!connected ? (
+          <div className="stack" style={{ gap: 10 }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleConnectBrowser()}
+              >
+                <ExternalLink size={13} />
+                <span>Connect in Browser</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManualToken} style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="password"
+                className="input"
+                placeholder="Or paste a Phour Web Sync Token manually..."
+                value={manualToken}
+                onChange={(e) => setManualToken(e.target.value)}
+              />
+              <button type="submit" className="btn btn-sm">
+                <KeyRound size={13} />
+                <span>Save key</span>
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="stack" style={{ gap: 10 }}>
+            <div className="row-item">
+              <div style={{ flex: 1 }}>
+                <div className="row-title">
+                  {syncLink
+                    ? `Linked to Web workspace: ${syncLink.remoteWorkspaceName}`
+                    : `Profile "${activeProfile?.name}" is not linked to a Web workspace yet`}
+                </div>
+                <div className="row-meta">
+                  {syncLink?.lastSyncedAt
+                    ? `Last synced ${new Date(syncLink.lastSyncedAt).toLocaleString()}`
+                    : '1-to-1 binding prevents mixing Work and Personal profiles'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busySync}
+                onClick={() => void handleLoadWorkspaces()}
+              >
+                <RefreshCw size={13} />
+                <span>{busySync ? 'Loading...' : 'Pick Web Workspace'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={async () => {
+                  await phourApi.clearSyncToken()
+                  setRemoteWorkspaces([])
+                  await refreshSync()
+                }}
+              >
+                <Unlink size={13} />
+                <span>Disconnect</span>
+              </button>
+            </div>
+
+            {remoteWorkspaces.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {remoteWorkspaces.map((ws) => (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const saved = await phourApi.setSyncLink(ws.id, ws.name)
+                      setSyncLink(saved)
+                      setSyncMessage(`Linked "${activeProfile?.name}" to "${ws.name}".`)
+                    }}
+                  >
+                    Link "{ws.name}"
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {syncMessage && (
+          <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{syncMessage}</div>
+        )}
+      </section>
+
+      {/* 4. Appearance */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <h2 className="card-title">Appearance</h2>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Theme</span>
+          <div className="segmented">
+            <button
+              type="button"
+              className={settings.theme === 'dark' ? 'active' : ''}
+              onClick={() => void onUpdateSettings({ ...settings, theme: 'dark' })}
+            >
+              Dark
+            </button>
+            <button
+              type="button"
+              className={settings.theme === 'light' ? 'active' : ''}
+              onClick={() => void onUpdateSettings({ ...settings, theme: 'light' })}
+            >
+              Light
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {ACCENT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void onUpdateSettings({ ...settings, accentId: preset.id })}
+              style={
+                settings.accentId === preset.id
+                  ? { borderColor: preset.hex, background: 'var(--accent-soft)' }
+                  : undefined
+              }
+            >
+              <span
+                style={{
+                  width: 9,
+                  height: 9,
+                  borderRadius: 99,
+                  background: preset.hex,
+                }}
+              />
+              <span>{preset.label}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}

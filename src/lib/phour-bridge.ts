@@ -1,0 +1,574 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { openPath, openUrl } from '@tauri-apps/plugin-opener'
+import type {
+  AppSettings,
+  CreateTaskInput,
+  DocxDocument,
+  FocusSession,
+  FsEntry,
+  Habit,
+  MountedFolder,
+  NoteItem,
+  Profile,
+  ProfilesState,
+  RemoteWorkspace,
+  StickyWindowState,
+  SyncLink,
+  Task,
+  UpdateTaskInput,
+} from '@/types/phour'
+import { todayIso } from '@/lib/theme'
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+// ---------------------------------------------------------------------------
+// Browser Fallback Store (lets us preview & QA cleanly in Vite browser too)
+// ---------------------------------------------------------------------------
+const BROWSER_KEY = 'phour_desktop_preview_v1'
+
+interface PreviewDb {
+  profiles: ProfilesState
+  settings: AppSettings
+  tasks: Task[]
+  habits: Habit[]
+  focus: FocusSession[]
+  notes: NoteItem[]
+  folders: MountedFolder[]
+  syncToken: string | null
+  syncLink: SyncLink | null
+}
+
+function readPreviewDb(): PreviewDb {
+  const raw = localStorage.getItem(BROWSER_KEY)
+  if (raw) {
+    try {
+      return JSON.parse(raw) as PreviewDb
+    } catch {
+      // fall through to seed
+    }
+  }
+  const now = new Date().toISOString()
+  const today = todayIso()
+  const seed: PreviewDb = {
+    profiles: {
+      activeProfileId: 'personal',
+      profiles: [
+        {
+          id: 'personal',
+          name: 'Personal',
+          vaultPath: 'C:\\Users\\You\\Documents\\Phour\\Personal',
+          accentId: 'violet',
+          createdAt: now,
+        },
+      ],
+    },
+    settings: {
+      theme: 'dark',
+      accentId: 'violet',
+      closeToTray: true,
+      micaEffect: true,
+      syncBaseUrl: 'https://phour.r4yv.tech',
+    },
+    tasks: [
+      {
+        id: 't-1',
+        title: 'Pop out a sticky note with Ctrl+Alt+N',
+        description: 'Pin a quick scratchpad right over your active window.',
+        completed: false,
+        archived: false,
+        priority: 'high',
+        dueDate: today,
+        tagIds: ['desktop'],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 't-2',
+        title: 'Mount a local project folder in Files',
+        description: 'Open .md, .txt, and .docx files straight from disk.',
+        completed: false,
+        archived: false,
+        priority: 'medium',
+        dueDate: today,
+        tagIds: ['workspace'],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 't-3',
+        title: 'Review local-first sync bridge spec',
+        completed: true,
+        archived: false,
+        priority: 'low',
+        dueDate: today,
+        tagIds: ['sync'],
+        completedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    habits: [
+      {
+        id: 'h-1',
+        title: '25m deep focus block',
+        frequency: 'daily',
+        streak: 4,
+        completedDates: [today],
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'h-2',
+        title: 'Read 15 pages',
+        frequency: 'daily',
+        streak: 2,
+        completedDates: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    focus: [
+      {
+        id: 'f-1',
+        duration: 1500,
+        completed: true,
+        startedAt: now,
+        endedAt: now,
+        updatedAt: now,
+      },
+    ],
+    notes: [
+      {
+        id: 'n-1',
+        title: 'Welcome to Phour',
+        fileName: 'Welcome to Phour.md',
+        filePath: 'C:\\Users\\You\\Documents\\Phour\\Personal\\notes\\Welcome to Phour.md',
+        extension: 'md',
+        content:
+          '# Welcome to Phour Desktop\n\nEverything here lives privately on your computer.\n\n- Notes are real `.md` and `.txt` files inside your local vault folder.\n- Tasks, habits, and focus sessions live in a tiny local SQLite file (`phour.db`).\n- Pop out any note as a floating Windows sticky note (`Ctrl+Alt+N`).\n',
+        excerpt: 'Everything here lives privately on your computer.',
+        color: 'default',
+        isSticky: false,
+        updatedAt: now,
+      },
+      {
+        id: 'n-2',
+        title: 'Desk scratchpad',
+        fileName: 'Desk scratchpad.md',
+        filePath: 'C:\\Users\\You\\Documents\\Phour\\Personal\\stickies\\Desk scratchpad.md',
+        extension: 'md',
+        content: '- Ship Windows v1 installer\n- Test .docx import\n- Pin Today widget to desktop',
+        excerpt: 'Ship Windows v1 installer',
+        color: 'amber',
+        isSticky: true,
+        updatedAt: now,
+      },
+    ],
+    folders: [],
+    syncToken: null,
+    syncLink: null,
+  }
+  localStorage.setItem(BROWSER_KEY, JSON.stringify(seed))
+  return seed
+}
+
+function writePreviewDb(db: PreviewDb) {
+  localStorage.setItem(BROWSER_KEY, JSON.stringify(db))
+}
+
+// ---------------------------------------------------------------------------
+// Unified Phour Desktop API
+// ---------------------------------------------------------------------------
+
+export const phourApi = {
+  // Profiles & Settings
+  async getProfilesState(): Promise<ProfilesState> {
+    if (isTauriRuntime()) return invoke('get_profiles_state')
+    return readPreviewDb().profiles
+  },
+  async switchProfile(profileId: string): Promise<ProfilesState> {
+    if (isTauriRuntime()) return invoke('switch_profile', { profileId })
+    const db = readPreviewDb()
+    db.profiles.activeProfileId = profileId
+    writePreviewDb(db)
+    return db.profiles
+  },
+  async createProfile(name: string, customPath?: string, accentId?: string): Promise<Profile> {
+    if (isTauriRuntime()) return invoke('create_profile', { name, customPath, accentId })
+    const db = readPreviewDb()
+    const profile: Profile = {
+      id: crypto.randomUUID(),
+      name,
+      vaultPath: customPath || `C:\\Users\\You\\Documents\\Phour\\${name}`,
+      accentId: accentId || 'violet',
+      createdAt: new Date().toISOString(),
+    }
+    db.profiles.profiles.push(profile)
+    db.profiles.activeProfileId = profile.id
+    writePreviewDb(db)
+    return profile
+  },
+  async getSettings(): Promise<AppSettings> {
+    if (isTauriRuntime()) return invoke('get_app_settings')
+    return readPreviewDb().settings
+  },
+  async updateSettings(settings: AppSettings): Promise<AppSettings> {
+    if (isTauriRuntime()) return invoke('update_app_settings', { settings })
+    const db = readPreviewDb()
+    db.settings = settings
+    writePreviewDb(db)
+    return settings
+  },
+
+  // Tasks
+  async listTasks(): Promise<Task[]> {
+    if (isTauriRuntime()) return invoke('list_tasks')
+    return readPreviewDb().tasks
+  },
+  async createTask(input: CreateTaskInput): Promise<Task> {
+    if (isTauriRuntime()) return invoke('create_task', { input })
+    const db = readPreviewDb()
+    const now = new Date().toISOString()
+    const task: Task = {
+      id: crypto.randomUUID(),
+      title: input.title,
+      description: input.description ?? null,
+      completed: false,
+      archived: false,
+      priority: input.priority ?? 'medium',
+      dueDate: input.dueDate ?? null,
+      dueTime: input.dueTime ?? null,
+      tagIds: input.tagIds ?? [],
+      estimatedDuration: input.estimatedDuration ?? null,
+      notes: input.notes ?? null,
+      createdAt: now,
+      updatedAt: now,
+    }
+    db.tasks.unshift(task)
+    writePreviewDb(db)
+    return task
+  },
+  async updateTask(input: UpdateTaskInput): Promise<Task> {
+    if (isTauriRuntime()) return invoke('update_task', { input })
+    const db = readPreviewDb()
+    const idx = db.tasks.findIndex((t) => t.id === input.id)
+    if (idx === -1) throw new Error('Task not found')
+    const updated: Task = {
+      ...db.tasks[idx],
+      ...input,
+      completedAt:
+        input.completed !== undefined
+          ? input.completed
+            ? new Date().toISOString()
+            : null
+          : db.tasks[idx].completedAt,
+      updatedAt: new Date().toISOString(),
+    }
+    db.tasks[idx] = updated
+    writePreviewDb(db)
+    return updated
+  },
+  async deleteTask(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('delete_task', { id })
+    const db = readPreviewDb()
+    db.tasks = db.tasks.filter((t) => t.id !== id)
+    writePreviewDb(db)
+  },
+
+  // Habits
+  async listHabits(): Promise<Habit[]> {
+    if (isTauriRuntime()) return invoke('list_habits')
+    return readPreviewDb().habits
+  },
+  async createHabit(title: string, frequency: Habit['frequency'] = 'daily'): Promise<Habit> {
+    if (isTauriRuntime()) return invoke('create_habit', { input: { title, frequency } })
+    const db = readPreviewDb()
+    const now = new Date().toISOString()
+    const habit: Habit = {
+      id: crypto.randomUUID(),
+      title,
+      frequency,
+      streak: 0,
+      completedDates: [],
+      createdAt: now,
+      updatedAt: now,
+    }
+    db.habits.push(habit)
+    writePreviewDb(db)
+    return habit
+  },
+  async toggleHabitDate(id: string, dateIso: string): Promise<Habit> {
+    if (isTauriRuntime()) return invoke('toggle_habit_date', { id, dateIso })
+    const db = readPreviewDb()
+    const habit = db.habits.find((h) => h.id === id)
+    if (!habit) throw new Error('Habit not found')
+    if (habit.completedDates.includes(dateIso)) {
+      habit.completedDates = habit.completedDates.filter((d) => d !== dateIso)
+      habit.streak = Math.max(0, habit.streak - 1)
+    } else {
+      habit.completedDates = [...habit.completedDates, dateIso].sort()
+      habit.streak += 1
+    }
+    habit.updatedAt = new Date().toISOString()
+    writePreviewDb(db)
+    return habit
+  },
+  async deleteHabit(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('delete_habit', { id })
+    const db = readPreviewDb()
+    db.habits = db.habits.filter((h) => h.id !== id)
+    writePreviewDb(db)
+  },
+
+  // Focus
+  async listFocusSessions(): Promise<FocusSession[]> {
+    if (isTauriRuntime()) return invoke('list_focus_sessions')
+    return readPreviewDb().focus
+  },
+  async createFocusSession(input: {
+    duration: number
+    completed: boolean
+    startedAt: string
+    endedAt?: string
+  }): Promise<FocusSession> {
+    if (isTauriRuntime()) return invoke('create_focus_session', { input })
+    const db = readPreviewDb()
+    const session: FocusSession = {
+      id: crypto.randomUUID(),
+      ...input,
+      updatedAt: new Date().toISOString(),
+    }
+    db.focus.unshift(session)
+    writePreviewDb(db)
+    return session
+  },
+
+  // Notes & .docx
+  async listNotes(): Promise<NoteItem[]> {
+    if (isTauriRuntime()) return invoke('list_notes')
+    return readPreviewDb().notes
+  },
+  async getNote(id: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('get_note', { id })
+    const found = readPreviewDb().notes.find((n) => n.id === id)
+    if (!found) throw new Error('Note not found')
+    return found
+  },
+  async createNote(input: {
+    title: string
+    content?: string
+    extension?: 'md' | 'txt'
+    color?: string
+    isSticky?: boolean
+  }): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('create_note', { input })
+    const db = readPreviewDb()
+    const now = new Date().toISOString()
+    const ext = input.extension ?? 'md'
+    const note: NoteItem = {
+      id: crypto.randomUUID(),
+      title: input.title || 'Untitled note',
+      fileName: `${input.title || 'Untitled note'}.${ext}`,
+      filePath: `C:\\Users\\You\\Documents\\Phour\\Personal\\notes\\${input.title || 'Untitled'}.${ext}`,
+      extension: ext,
+      content: input.content ?? '',
+      excerpt: (input.content ?? '').slice(0, 90) || 'Empty note',
+      color: input.color ?? (input.isSticky ? 'amber' : 'default'),
+      isSticky: input.isSticky ?? false,
+      updatedAt: now,
+    }
+    db.notes.unshift(note)
+    writePreviewDb(db)
+    return note
+  },
+  async updateNote(input: {
+    id: string
+    title?: string
+    content?: string
+    color?: string
+    isSticky?: boolean
+  }): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('update_note', { input })
+    const db = readPreviewDb()
+    const idx = db.notes.findIndex((n) => n.id === input.id)
+    if (idx === -1) throw new Error('Note not found')
+    const merged: NoteItem = {
+      ...db.notes[idx],
+      ...input,
+      excerpt:
+        input.content !== undefined
+          ? input.content.trim().split('\n')[0]?.slice(0, 100) || 'Empty note'
+          : db.notes[idx].excerpt,
+      updatedAt: new Date().toISOString(),
+    }
+    db.notes[idx] = merged
+    writePreviewDb(db)
+    return merged
+  },
+  async deleteNote(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('delete_note', { id })
+    const db = readPreviewDb()
+    db.notes = db.notes.filter((n) => n.id !== id)
+    writePreviewDb(db)
+  },
+  async readDocx(filePath: string): Promise<DocxDocument> {
+    if (isTauriRuntime()) return invoke('read_docx', { filePath })
+    throw new Error('Opening local .docx files requires the native Windows Tauri desktop app.')
+  },
+  async importDocxAsNote(filePath: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('import_docx_as_note', { filePath })
+    throw new Error('Importing .docx files requires the native Windows Tauri desktop app.')
+  },
+
+  // Mounted Folders & Local Explorer
+  async listMountedFolders(): Promise<MountedFolder[]> {
+    if (isTauriRuntime()) return invoke('list_mounted_folders')
+    return readPreviewDb().folders
+  },
+  async mountFolder(absPath: string, label?: string): Promise<MountedFolder> {
+    if (isTauriRuntime()) return invoke('mount_folder', { absPath, label })
+    const db = readPreviewDb()
+    const folder: MountedFolder = {
+      id: crypto.randomUUID(),
+      label: label || absPath.split(/[\\/]/).pop() || 'Folder',
+      absPath,
+      pinned: true,
+      createdAt: new Date().toISOString(),
+    }
+    db.folders.push(folder)
+    writePreviewDb(db)
+    return folder
+  },
+  async unmountFolder(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('unmount_folder', { id })
+    const db = readPreviewDb()
+    db.folders = db.folders.filter((f) => f.id !== id)
+    writePreviewDb(db)
+  },
+  async listDirectory(dirPath: string): Promise<FsEntry[]> {
+    if (isTauriRuntime()) return invoke('list_directory', { dirPath })
+    return []
+  },
+  async readExternalTextFile(filePath: string): Promise<string> {
+    if (isTauriRuntime()) return invoke('read_external_text_file', { filePath })
+    return ''
+  },
+  async writeExternalTextFile(filePath: string, content: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('write_external_text_file', { filePath, content })
+  },
+
+  // Widgets & Sticky Windows
+  async openStickyNote(noteId?: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('open_sticky_note', { noteId: noteId ?? null })
+    if (noteId) return this.getNote(noteId)
+    return this.createNote({ title: 'Quick Note', color: 'amber', isSticky: true })
+  },
+  async saveStickyWindowState(stickyState: StickyWindowState): Promise<void> {
+    if (isTauriRuntime()) return invoke('save_sticky_window_state', { stickyState })
+  },
+  async toggleWidget(kind: 'todo' | 'habits'): Promise<boolean> {
+    if (isTauriRuntime()) return invoke('toggle_widget', { kind })
+    window.open(`${window.location.origin}/?surface=widget-${kind}`, `phour-${kind}`, 'width=350,height=430')
+    return true
+  },
+  async setWindowPin(alwaysOnTop: boolean): Promise<void> {
+    if (!isTauriRuntime()) return
+    const win = getCurrentWindow()
+    await invoke('set_window_pin', { label: win.label, alwaysOnTop })
+  },
+
+  // Native Dialogs & Opener
+  async pickFolderDialog(): Promise<string | null> {
+    if (!isTauriRuntime()) return null
+    const selected = await openDialog({ directory: true, multiple: false, title: 'Select Folder' })
+    return typeof selected === 'string' ? selected : null
+  },
+  async pickDocxOrTextDialog(): Promise<string | null> {
+    if (!isTauriRuntime()) return null
+    const selected = await openDialog({
+      directory: false,
+      multiple: false,
+      title: 'Open Document in Phour',
+      filters: [{ name: 'Documents', extensions: ['docx', 'md', 'txt'] }],
+    })
+    return typeof selected === 'string' ? selected : null
+  },
+  async openInOs(targetPath: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await openPath(targetPath)
+    }
+  },
+  async openExternalUrl(url: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await openUrl(url)
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    }
+  },
+
+  // Window Controls
+  async minimizeWindow(): Promise<void> {
+    if (isTauriRuntime()) await getCurrentWindow().minimize()
+  },
+  async toggleMaximizeWindow(): Promise<void> {
+    if (isTauriRuntime()) await getCurrentWindow().toggleMaximize()
+  },
+  async closeWindow(): Promise<void> {
+    if (isTauriRuntime()) await getCurrentWindow().close()
+    else window.close()
+  },
+
+  // Cloud Sync
+  async hasSyncToken(): Promise<boolean> {
+    if (isTauriRuntime()) return invoke('has_sync_token')
+    return Boolean(readPreviewDb().syncToken)
+  },
+  async saveSyncToken(token: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('save_sync_token', { token })
+    const db = readPreviewDb()
+    db.syncToken = token
+    writePreviewDb(db)
+  },
+  async clearSyncToken(): Promise<void> {
+    if (isTauriRuntime()) return invoke('clear_sync_token')
+    const db = readPreviewDb()
+    db.syncToken = null
+    db.syncLink = null
+    writePreviewDb(db)
+  },
+  async getSyncLink(): Promise<SyncLink | null> {
+    if (isTauriRuntime()) return invoke('get_sync_link')
+    return readPreviewDb().syncLink
+  },
+  async setSyncLink(remoteWorkspaceId: string, remoteWorkspaceName: string): Promise<SyncLink> {
+    if (isTauriRuntime()) return invoke('set_sync_link', { remoteWorkspaceId, remoteWorkspaceName })
+    const db = readPreviewDb()
+    const link: SyncLink = {
+      profileId: db.profiles.activeProfileId,
+      remoteWorkspaceId,
+      remoteWorkspaceName,
+      lastSyncedAt: null,
+    }
+    db.syncLink = link
+    writePreviewDb(db)
+    return link
+  },
+  async fetchRemoteWorkspaces(): Promise<RemoteWorkspace[]> {
+    if (isTauriRuntime()) return invoke('fetch_remote_workspaces')
+    return []
+  },
+
+  // Live Cross-Window Event Listener
+  async subscribeDataChanges(handler: (domain: string) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {}
+    const unlisten = await listen<string>('phour://data-changed', (ev) => {
+      handler(ev.payload)
+    })
+    return unlisten
+  },
+}

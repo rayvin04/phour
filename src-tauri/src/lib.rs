@@ -1,0 +1,634 @@
+mod docx_reader;
+mod files_explorer;
+mod models;
+mod storage;
+mod sync;
+mod widgets;
+
+use models::{
+    AppSettings, CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput,
+    DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, Profile, ProfilesState,
+    RemoteWorkspace, StickyWindowState, SyncLink, Task, UpdateNoteInput, UpdateTaskInput,
+};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WindowEvent,
+};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
+
+struct AppState {
+    profiles: Mutex<ProfilesState>,
+    settings: Mutex<AppSettings>,
+}
+
+fn active_vault_path(state: &State<AppState>) -> Result<PathBuf, String> {
+    let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
+    let active = storage::get_active_profile(&guard)?;
+    Ok(PathBuf::from(active.vault_path))
+}
+
+fn active_profile_id(state: &State<AppState>) -> Result<String, String> {
+    let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
+    Ok(storage::get_active_profile(&guard)?.id)
+}
+
+// ---------------------------------------------------------------------------
+// Profile & Settings Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn get_profiles_state(state: State<AppState>) -> Result<ProfilesState, String> {
+    let guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn switch_profile(app: AppHandle, state: State<AppState>, profile_id: String) -> Result<ProfilesState, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    if !guard.profiles.iter().any(|p| p.id == profile_id) {
+        return Err("Profile does not exist".to_string());
+    }
+    guard.active_profile_id = profile_id;
+    storage::save_profiles_state(&guard)?;
+    let cloned = guard.clone();
+    drop(guard);
+    widgets::broadcast_data_change(&app, "profile");
+    Ok(cloned)
+}
+
+#[tauri::command]
+fn create_profile(
+    app: AppHandle,
+    state: State<AppState>,
+    name: String,
+    custom_path: Option<String>,
+    accent_id: Option<String>,
+) -> Result<Profile, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    let profile = storage::create_profile(&mut guard, name, custom_path, accent_id)?;
+    drop(guard);
+    widgets::broadcast_data_change(&app, "profile");
+    Ok(profile)
+}
+
+#[tauri::command]
+fn get_app_settings(state: State<AppState>) -> Result<AppSettings, String> {
+    let guard = state.settings.lock().map_err(|_| "Lock error")?;
+    Ok(guard.clone())
+}
+
+#[tauri::command]
+fn update_app_settings(
+    app: AppHandle,
+    state: State<AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
+    let mut guard = state.settings.lock().map_err(|_| "Lock error")?;
+    storage::save_settings(&settings)?;
+    *guard = settings.clone();
+    drop(guard);
+    widgets::broadcast_data_change(&app, "settings");
+    Ok(settings)
+}
+
+// ---------------------------------------------------------------------------
+// Tasks Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_tasks(state: State<AppState>) -> Result<Vec<Task>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_tasks(&conn)
+}
+
+#[tauri::command]
+fn create_task(app: AppHandle, state: State<AppState>, input: CreateTaskInput) -> Result<Task, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let task = storage::create_task(&conn, input)?;
+    widgets::broadcast_data_change(&app, "tasks");
+    Ok(task)
+}
+
+#[tauri::command]
+fn update_task(app: AppHandle, state: State<AppState>, input: UpdateTaskInput) -> Result<Task, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let task = storage::update_task(&conn, input)?;
+    widgets::broadcast_data_change(&app, "tasks");
+    Ok(task)
+}
+
+#[tauri::command]
+fn delete_task(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::delete_task(&conn, &id)?;
+    widgets::broadcast_data_change(&app, "tasks");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Habits Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_habits(state: State<AppState>) -> Result<Vec<Habit>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_habits(&conn)
+}
+
+#[tauri::command]
+fn create_habit(app: AppHandle, state: State<AppState>, input: CreateHabitInput) -> Result<Habit, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let habit = storage::create_habit(&conn, input)?;
+    widgets::broadcast_data_change(&app, "habits");
+    Ok(habit)
+}
+
+#[tauri::command]
+fn toggle_habit_date(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    date_iso: String,
+) -> Result<Habit, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let habit = storage::toggle_habit_date(&conn, &id, &date_iso)?;
+    widgets::broadcast_data_change(&app, "habits");
+    Ok(habit)
+}
+
+#[tauri::command]
+fn delete_habit(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::delete_habit(&conn, &id)?;
+    widgets::broadcast_data_change(&app, "habits");
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Focus Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_focus_sessions(state: State<AppState>) -> Result<Vec<FocusSession>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_focus_sessions(&conn)
+}
+
+#[tauri::command]
+fn create_focus_session(
+    app: AppHandle,
+    state: State<AppState>,
+    input: CreateFocusSessionInput,
+) -> Result<FocusSession, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let session = storage::create_focus_session(&conn, input)?;
+    widgets::broadcast_data_change(&app, "focus");
+    Ok(session)
+}
+
+// ---------------------------------------------------------------------------
+// Notes & .docx Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_notes(state: State<AppState>) -> Result<Vec<NoteItem>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_notes(&conn, &vault)
+}
+
+#[tauri::command]
+fn get_note(state: State<AppState>, id: String) -> Result<NoteItem, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::get_note(&conn, &id)
+}
+
+#[tauri::command]
+fn create_note(app: AppHandle, state: State<AppState>, input: CreateNoteInput) -> Result<NoteItem, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let note = storage::create_note(&conn, &vault, input)?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
+#[tauri::command]
+fn update_note(app: AppHandle, state: State<AppState>, input: UpdateNoteInput) -> Result<NoteItem, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let note = storage::update_note(&conn, input)?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
+#[tauri::command]
+fn delete_note(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::delete_note(&conn, &id)?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(())
+}
+
+#[tauri::command]
+fn read_docx(file_path: String) -> Result<DocxDocument, String> {
+    docx_reader::read_docx_file(&file_path)
+}
+
+#[tauri::command]
+fn import_docx_as_note(
+    app: AppHandle,
+    state: State<AppState>,
+    file_path: String,
+) -> Result<NoteItem, String> {
+    let doc = docx_reader::read_docx_file(&file_path)?;
+    let title = doc
+        .file_name
+        .strip_suffix(".docx")
+        .or_else(|| doc.file_name.strip_suffix(".DOCX"))
+        .unwrap_or(&doc.file_name)
+        .to_string();
+
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let note = storage::create_note(
+        &conn,
+        &vault,
+        CreateNoteInput {
+            title,
+            content: Some(doc.markdown),
+            extension: Some("md".to_string()),
+            color: Some("default".to_string()),
+            is_sticky: Some(false),
+        },
+    )?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
+// ---------------------------------------------------------------------------
+// Mounted PC Folders & External File Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn list_mounted_folders(state: State<AppState>) -> Result<Vec<MountedFolder>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_mounted_folders(&conn)
+}
+
+#[tauri::command]
+fn mount_folder(
+    app: AppHandle,
+    state: State<AppState>,
+    abs_path: String,
+    label: Option<String>,
+) -> Result<MountedFolder, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let folder = storage::mount_folder(&conn, &abs_path, label)?;
+    widgets::broadcast_data_change(&app, "files");
+    Ok(folder)
+}
+
+#[tauri::command]
+fn unmount_folder(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::unmount_folder(&conn, &id)?;
+    widgets::broadcast_data_change(&app, "files");
+    Ok(())
+}
+
+#[tauri::command]
+fn list_directory(dir_path: String) -> Result<Vec<FsEntry>, String> {
+    files_explorer::list_directory(&dir_path)
+}
+
+#[tauri::command]
+fn read_external_text_file(file_path: String) -> Result<String, String> {
+    files_explorer::read_text_file(&file_path)
+}
+
+#[tauri::command]
+fn write_external_text_file(file_path: String, content: String) -> Result<(), String> {
+    files_explorer::write_text_file(&file_path, &content)
+}
+
+// ---------------------------------------------------------------------------
+// Floating Widgets & Sticky Note Window Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn open_sticky_note(
+    app: AppHandle,
+    state: State<AppState>,
+    note_id: Option<String>,
+) -> Result<NoteItem, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+
+    let note = match note_id {
+        Some(id) => storage::get_note(&conn, &id)?,
+        None => storage::create_note(
+            &conn,
+            &vault,
+            CreateNoteInput {
+                title: "Quick Note".to_string(),
+                content: Some(String::new()),
+                extension: Some("md".to_string()),
+                color: Some("amber".to_string()),
+                is_sticky: Some(true),
+            },
+        )?,
+    };
+
+    let saved = storage::get_sticky_state(&conn, &note.id)?;
+    widgets::open_sticky_window(&app, &note.id, saved)?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
+#[tauri::command]
+fn save_sticky_window_state(
+    state: State<AppState>,
+    sticky_state: StickyWindowState,
+) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::upsert_sticky_state(&conn, &sticky_state)
+}
+
+#[tauri::command]
+fn toggle_widget(app: AppHandle, kind: String) -> Result<bool, String> {
+    widgets::toggle_desktop_widget(&app, &kind)
+}
+
+#[tauri::command]
+fn set_window_pin(app: AppHandle, label: String, always_on_top: bool) -> Result<(), String> {
+    widgets::set_window_always_on_top(&app, &label, always_on_top)
+}
+
+// ---------------------------------------------------------------------------
+// Explicit Phour Web Cloud Sync Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+fn has_sync_token() -> Result<bool, String> {
+    Ok(sync::load_sync_token()?.is_some())
+}
+
+#[tauri::command]
+fn save_sync_token(app: AppHandle, token: String) -> Result<(), String> {
+    sync::save_sync_token(&token)?;
+    widgets::broadcast_data_change(&app, "sync");
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_sync_token(app: AppHandle) -> Result<(), String> {
+    sync::clear_sync_token()?;
+    widgets::broadcast_data_change(&app, "sync");
+    Ok(())
+}
+
+#[tauri::command]
+fn get_sync_link(state: State<AppState>) -> Result<Option<SyncLink>, String> {
+    let vault = active_vault_path(&state)?;
+    let profile_id = active_profile_id(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::get_sync_link(&conn, &profile_id)
+}
+
+#[tauri::command]
+fn set_sync_link(
+    app: AppHandle,
+    state: State<AppState>,
+    remote_workspace_id: String,
+    remote_workspace_name: String,
+) -> Result<SyncLink, String> {
+    let vault = active_vault_path(&state)?;
+    let profile_id = active_profile_id(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let link = SyncLink {
+        profile_id,
+        remote_workspace_id,
+        remote_workspace_name,
+        last_synced_at: None,
+    };
+    storage::save_sync_link(&conn, &link)?;
+    widgets::broadcast_data_change(&app, "sync");
+    Ok(link)
+}
+
+#[tauri::command]
+async fn fetch_remote_workspaces(state: State<'_, AppState>) -> Result<Vec<RemoteWorkspace>, String> {
+    let base_url = {
+        let guard = state.settings.lock().map_err(|_| "Lock error")?;
+        guard.sync_base_url.clone()
+    };
+    sync::fetch_remote_workspaces(&base_url).await
+}
+
+// ---------------------------------------------------------------------------
+// App Entrypoint: Tray, Deep Link, Global Hotkey, Close-to-Tray
+// ---------------------------------------------------------------------------
+
+pub fn run() {
+    let profiles = storage::load_or_init_profiles().expect("Failed initializing Phour profiles");
+    let settings = storage::load_settings();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(AppState {
+            profiles: Mutex::new(profiles),
+            settings: Mutex::new(settings),
+        })
+        .setup(|app| {
+            // 1. System Tray
+            let show_item = MenuItem::with_id(app, "show", "Open Phour", true, None::<&str>)?;
+            let sticky_item = MenuItem::with_id(app, "new_sticky", "New Sticky Note (Ctrl+Alt+N)", true, None::<&str>)?;
+            let todo_item = MenuItem::with_id(app, "toggle_todo", "Toggle Today Widget", true, None::<&str>)?;
+            let habits_item = MenuItem::with_id(app, "toggle_habits", "Toggle Habits Widget", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Phour", true, None::<&str>)?;
+            let menu = Menu::with_items(
+                app,
+                &[&show_item, &sticky_item, &todo_item, &habits_item, &quit_item],
+            )?;
+
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Phour — Local-First Workspace")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                    "new_sticky" => {
+                        let _ = spawn_quick_sticky(app);
+                    }
+                    "toggle_todo" => {
+                        let _ = widgets::toggle_desktop_widget(app, "todo");
+                    }
+                    "toggle_habits" => {
+                        let _ = widgets::toggle_desktop_widget(app, "habits");
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _ = tray_builder.build(app)?;
+
+            // 2. Global Shortcut: Ctrl+Alt+N opens a fresh Sticky Note from anywhere
+            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN);
+            let app_for_shortcut = app.handle().clone();
+            let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _s, _e| {
+                let _ = spawn_quick_sticky(&app_for_shortcut);
+            });
+
+            // 3. Deep Link: phour://auth?token=...
+            let app_for_deep = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    if url.scheme() == "phour" && url.host_str() == Some("auth") {
+                        for (k, v) in url.query_pairs() {
+                            if k == "token" && !v.trim().is_empty() {
+                                if sync::save_sync_token(&v).is_ok() {
+                                    let _ = app_for_deep.emit("phour://sync-connected", true);
+                                    if let Some(win) = app_for_deep.get_webview_window("main") {
+                                        let _ = win.show();
+                                        let _ = win.set_focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let close_to_tray = window
+                        .app_handle()
+                        .state::<AppState>()
+                        .settings
+                        .lock()
+                        .map(|s| s.close_to_tray)
+                        .unwrap_or(true);
+                    if close_to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_profiles_state,
+            switch_profile,
+            create_profile,
+            get_app_settings,
+            update_app_settings,
+            list_tasks,
+            create_task,
+            update_task,
+            delete_task,
+            list_habits,
+            create_habit,
+            toggle_habit_date,
+            delete_habit,
+            list_focus_sessions,
+            create_focus_session,
+            list_notes,
+            get_note,
+            create_note,
+            update_note,
+            delete_note,
+            read_docx,
+            import_docx_as_note,
+            list_mounted_folders,
+            mount_folder,
+            unmount_folder,
+            list_directory,
+            read_external_text_file,
+            write_external_text_file,
+            open_sticky_note,
+            save_sticky_window_state,
+            toggle_widget,
+            set_window_pin,
+            has_sync_token,
+            save_sync_token,
+            clear_sync_token,
+            get_sync_link,
+            set_sync_link,
+            fetch_remote_workspaces
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Phour");
+}
+
+fn spawn_quick_sticky(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let vault = {
+        let guard = state.profiles.lock().map_err(|_| "Lock error")?;
+        PathBuf::from(storage::get_active_profile(&guard)?.vault_path)
+    };
+    let conn = storage::open_profile_db(&vault)?;
+    let note = storage::create_note(
+        &conn,
+        &vault,
+        CreateNoteInput {
+            title: "Quick Note".to_string(),
+            content: Some(String::new()),
+            extension: Some("md".to_string()),
+            color: Some("amber".to_string()),
+            is_sticky: Some(true),
+        },
+    )?;
+    widgets::open_sticky_window(app, &note.id, None)?;
+    widgets::broadcast_data_change(app, "notes");
+    Ok(())
+}

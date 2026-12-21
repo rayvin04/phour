@@ -1,0 +1,328 @@
+import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Sidebar } from '@/components/Sidebar'
+import { Titlebar } from '@/components/Titlebar'
+import { phourApi } from '@/lib/phour-bridge'
+import { applyTheme, todayIso } from '@/lib/theme'
+import { HabitsWidgetSurface } from '@/surfaces/HabitsWidgetSurface'
+import { StickySurface } from '@/surfaces/StickySurface'
+import { TodoWidgetSurface } from '@/surfaces/TodoWidgetSurface'
+import type {
+  AppSettings,
+  CreateTaskInput,
+  FocusSession,
+  Habit,
+  MountedFolder,
+  NavSection,
+  NoteItem,
+  ProfilesState,
+  Task,
+} from '@/types/phour'
+import { FilesView } from '@/views/FilesView'
+import { FocusView } from '@/views/FocusView'
+import { HabitsView } from '@/views/HabitsView'
+import { HomeView } from '@/views/HomeView'
+import { NotesView } from '@/views/NotesView'
+import { SettingsView } from '@/views/SettingsView'
+import { TasksView } from '@/views/TasksView'
+
+export function App() {
+  const params = new URLSearchParams(window.location.search)
+  const surface = params.get('surface')
+  const surfaceNoteId = params.get('noteId')
+
+  const [settings, setSettings] = useState<AppSettings>({
+    theme: 'dark',
+    accentId: 'violet',
+    closeToTray: true,
+    micaEffect: true,
+    syncBaseUrl: 'https://phour.r4yv.tech',
+  })
+
+  useEffect(() => {
+    void phourApi.getSettings().then((s) => {
+      setSettings(s)
+      applyTheme(s.theme, s.accentId)
+    })
+  }, [])
+
+  useEffect(() => {
+    applyTheme(settings.theme, settings.accentId)
+  }, [settings.theme, settings.accentId])
+
+  if (surface === 'sticky' && surfaceNoteId) {
+    return <StickySurface noteId={surfaceNoteId} />
+  }
+  if (surface === 'widget-todo') {
+    return <TodoWidgetSurface />
+  }
+  if (surface === 'widget-habits') {
+    return <HabitsWidgetSurface />
+  }
+
+  return <MainDesktopApp settings={settings} onSettingsChange={setSettings} />
+}
+
+function MainDesktopApp({
+  settings,
+  onSettingsChange,
+}: {
+  settings: AppSettings
+  onSettingsChange: (s: AppSettings) => void
+}) {
+  const [section, setSection] = useState<NavSection>('home')
+  const [focusMinutes, setFocusMinutes] = useState(25)
+  const [profilesState, setProfilesState] = useState<ProfilesState>({
+    activeProfileId: '',
+    profiles: [],
+  })
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [habits, setHabits] = useState<Habit[]>([])
+  const [sessions, setSessions] = useState<FocusSession[]>([])
+  const [notes, setNotes] = useState<NoteItem[]>([])
+  const [folders, setFolders] = useState<MountedFolder[]>([])
+
+  const refreshAll = useCallback(async () => {
+    const [pState, tList, hList, fList, nList, mFolders, nextSettings] =
+      await Promise.all([
+        phourApi.getProfilesState(),
+        phourApi.listTasks(),
+        phourApi.listHabits(),
+        phourApi.listFocusSessions(),
+        phourApi.listNotes(),
+        phourApi.listMountedFolders(),
+        phourApi.getSettings(),
+      ])
+    setProfilesState(pState)
+    setTasks(tList)
+    setHabits(hList)
+    setSessions(fList)
+    setNotes(nList)
+    setFolders(mFolders)
+    onSettingsChange(nextSettings)
+  }, [onSettingsChange])
+
+  useEffect(() => {
+    void refreshAll()
+    let unsub: (() => void) | undefined
+    void phourApi.subscribeDataChanges(() => void refreshAll()).then((fn) => {
+      unsub = fn
+    })
+    return () => unsub?.()
+  }, [refreshAll])
+
+  const activeProfile = useMemo(
+    () =>
+      profilesState.profiles.find((p) => p.id === profilesState.activeProfileId) ??
+      profilesState.profiles[0],
+    [profilesState],
+  )
+
+  const handleUpdateSettings = async (next: AppSettings) => {
+    onSettingsChange(next)
+    await phourApi.updateSettings(next)
+  }
+
+  const handleSwitchProfile = async (id: string) => {
+    await phourApi.switchProfile(id)
+    await refreshAll()
+  }
+
+  const handleCreateProfile = async (name: string) => {
+    await phourApi.createProfile(name)
+    await refreshAll()
+  }
+
+  const handleCreateTask = async (input: CreateTaskInput) => {
+    await phourApi.createTask(input)
+    setTasks(await phourApi.listTasks())
+  }
+
+  const handleToggleTask = async (task: Task) => {
+    await phourApi.updateTask({ id: task.id, completed: !task.completed })
+    setTasks(await phourApi.listTasks())
+  }
+
+  const handleDeleteTask = async (id: string) => {
+    await phourApi.deleteTask(id)
+    setTasks(await phourApi.listTasks())
+  }
+
+  const handleCreateHabit = async (title: string, frequency: Habit['frequency']) => {
+    await phourApi.createHabit(title, frequency)
+    setHabits(await phourApi.listHabits())
+  }
+
+  const handleToggleHabitDate = async (habitId: string, dateIso: string) => {
+    await phourApi.toggleHabitDate(habitId, dateIso)
+    setHabits(await phourApi.listHabits())
+  }
+
+  const handleDeleteHabit = async (habitId: string) => {
+    await phourApi.deleteHabit(habitId)
+    setHabits(await phourApi.listHabits())
+  }
+
+  const handleCompleteFocus = useCallback(
+    async (durationSeconds: number, startedAt: string) => {
+      await phourApi.createFocusSession({
+        duration: durationSeconds,
+        completed: true,
+        startedAt,
+        endedAt: new Date().toISOString(),
+      })
+      setSessions(await phourApi.listFocusSessions())
+    },
+    [],
+  )
+
+  const handleNewSticky = async () => {
+    await phourApi.openStickyNote()
+    setNotes(await phourApi.listNotes())
+  }
+
+  const openTasksCount = tasks.filter((t) => !t.archived && !t.completed).length
+
+  return (
+    <LazyMotion features={domAnimation} strict>
+      <div className="app-frame">
+        <Titlebar
+          profiles={profilesState.profiles}
+          activeProfile={activeProfile}
+          theme={settings.theme}
+          onSwitchProfile={(id) => void handleSwitchProfile(id)}
+          onToggleTheme={() =>
+            void handleUpdateSettings({
+              ...settings,
+              theme: settings.theme === 'dark' ? 'light' : 'dark',
+            })
+          }
+          onNewSticky={() => void handleNewSticky()}
+          onOpenSettingsProfiles={() => setSection('settings')}
+        />
+
+        <div className="app-body">
+          <Sidebar
+            active={section}
+            onSelect={setSection}
+            openTasksCount={openTasksCount}
+            notesCount={notes.length}
+            onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
+            onNewSticky={() => void handleNewSticky()}
+          />
+
+          <main className="workspace-scroll">
+            <AnimatePresence mode="wait">
+              <m.div
+                key={section}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {section === 'home' && (
+                  <HomeView
+                    profileName={activeProfile?.name ?? 'Personal'}
+                    tasks={tasks}
+                    habits={habits}
+                    onToggleTask={(t) => void handleToggleTask(t)}
+                    onQuickAddTask={(title) =>
+                      void handleCreateTask({ title, dueDate: todayIso() })
+                    }
+                    onToggleHabitToday={(h) =>
+                      void handleToggleHabitDate(h.id, todayIso())
+                    }
+                    onNavigate={setSection}
+                    onLaunchFocus={(mins) => {
+                      setFocusMinutes(mins)
+                      setSection('focus')
+                    }}
+                  />
+                )}
+
+                {section === 'tasks' && (
+                  <TasksView
+                    tasks={tasks}
+                    onCreateTask={(input) => void handleCreateTask(input)}
+                    onToggleTask={(t) => void handleToggleTask(t)}
+                    onDeleteTask={(id) => void handleDeleteTask(id)}
+                  />
+                )}
+
+                {section === 'habits' && (
+                  <HabitsView
+                    habits={habits}
+                    onCreateHabit={(title, freq) => void handleCreateHabit(title, freq)}
+                    onToggleDate={(id, d) => void handleToggleHabitDate(id, d)}
+                    onDeleteHabit={(id) => void handleDeleteHabit(id)}
+                  />
+                )}
+
+                {section === 'focus' && (
+                  <FocusView
+                    initialMinutes={focusMinutes}
+                    sessions={sessions}
+                    onCompleteSession={(dur, started) => void handleCompleteFocus(dur, started)}
+                  />
+                )}
+
+                {section === 'notes' && (
+                  <NotesView
+                    notes={notes}
+                    onCreateNote={async (ext) => {
+                      const created = await phourApi.createNote({
+                        title: 'Untitled note',
+                        extension: ext,
+                      })
+                      setNotes(await phourApi.listNotes())
+                      return created
+                    }}
+                    onSaveNote={async (id, title, content) => {
+                      await phourApi.updateNote({ id, title, content })
+                      setNotes(await phourApi.listNotes())
+                    }}
+                    onDeleteNote={async (id) => {
+                      await phourApi.deleteNote(id)
+                      setNotes(await phourApi.listNotes())
+                    }}
+                    onPopSticky={(noteId) => void phourApi.openStickyNote(noteId)}
+                    onNotesMutated={() => void phourApi.listNotes().then(setNotes)}
+                  />
+                )}
+
+                {section === 'files' && (
+                  <FilesView
+                    folders={folders}
+                    vaultPath={activeProfile?.vaultPath ?? ''}
+                    onFoldersChanged={() =>
+                      void phourApi.listMountedFolders().then(setFolders)
+                    }
+                    onImportedNote={() =>
+                      void phourApi.listNotes().then((list) => {
+                        setNotes(list)
+                        setSection('notes')
+                      })
+                    }
+                  />
+                )}
+
+                {section === 'settings' && (
+                  <SettingsView
+                    profiles={profilesState.profiles}
+                    activeProfile={activeProfile}
+                    settings={settings}
+                    onSwitchProfile={(id) => void handleSwitchProfile(id)}
+                    onCreateProfile={handleCreateProfile}
+                    onUpdateSettings={handleUpdateSettings}
+                    onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
+                    onNewSticky={() => void handleNewSticky()}
+                  />
+                )}
+              </m.div>
+            </AnimatePresence>
+          </main>
+        </div>
+      </div>
+    </LazyMotion>
+  )
+}

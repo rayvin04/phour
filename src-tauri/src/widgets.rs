@@ -1,0 +1,104 @@
+use crate::models::StickyWindowState;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub fn broadcast_data_change(app: &AppHandle, domain: &str) {
+    let _ = app.emit("phour://data-changed", domain);
+}
+
+pub fn open_sticky_window(
+    app: &AppHandle,
+    note_id: &str,
+    saved: Option<StickyWindowState>,
+) -> Result<(), String> {
+    let label = format!("sticky-{}", sanitize_label(note_id));
+
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+
+    let (x, y, w, h, on_top) = match saved {
+        Some(s) => (s.x, s.y, s.width.max(240.0), s.height.max(220.0), s.always_on_top),
+        None => (140.0, 140.0, 310.0, 330.0, true),
+    };
+
+    let url = format!("index.html?surface=sticky&noteId={}", note_id);
+    WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+        .title("Phour Sticky")
+        .inner_size(w, h)
+        .min_inner_size(240.0, 210.0)
+        .position(x, y)
+        .decorations(false)
+        .shadow(true)
+        .always_on_top(on_top)
+        .skip_taskbar(true)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed opening sticky note window: {}", e))?;
+
+    Ok(())
+}
+
+pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String> {
+    let (label, title, url, width, height) = match kind {
+        "todo" => (
+            "widget-todo",
+            "Phour — Today",
+            "index.html?surface=widget-todo",
+            340.0,
+            420.0,
+        ),
+        "habits" => (
+            "widget-habits",
+            "Phour — Habits",
+            "index.html?surface=widget-habits",
+            330.0,
+            340.0,
+        ),
+        _ => return Err(format!("Unknown widget type: {}", kind)),
+    };
+
+    if let Some(win) = app.get_webview_window(label) {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let _ = win.hide();
+            return Ok(false);
+        } else {
+            let _ = win.show();
+            let _ = win.set_focus();
+            return Ok(true);
+        }
+    }
+
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
+        .title(title)
+        .inner_size(width, height)
+        .min_inner_size(280.0, 260.0)
+        .decorations(false)
+        .shadow(true)
+        .always_on_top(false)
+        .skip_taskbar(true)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Failed opening widget window: {}", e))?;
+
+    Ok(true)
+}
+
+pub fn set_window_always_on_top(app: &AppHandle, label: &str, on_top: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(label) {
+        win.set_always_on_top(on_top)
+            .map_err(|e| format!("Failed updating pin mode: {}", e))?;
+        Ok(())
+    } else {
+        Err("Window not found".to_string())
+    }
+}
+
+fn sanitize_label(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect()
+}
