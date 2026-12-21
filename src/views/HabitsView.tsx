@@ -1,9 +1,13 @@
 import { CalendarDays, Check, ChevronDown, ChevronUp, Flame, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { lastNDates, todayIso } from '@/lib/theme'
-import type { Habit } from '@/types/phour'
+import type { Habit, Profile } from '@/types/phour'
 
 interface HabitsViewProps {
+  profile: Profile | undefined
+  customCoverUrl: string | null
   habits: Habit[]
   onCreateHabit: (title: string, frequency: Habit['frequency']) => void
   onToggleDate: (habitId: string, dateIso: string) => void
@@ -11,6 +15,8 @@ interface HabitsViewProps {
 }
 
 export function HabitsView({
+  profile,
+  customCoverUrl,
   habits,
   onCreateHabit,
   onToggleDate,
@@ -19,6 +25,7 @@ export function HabitsView({
   const [title, setTitle] = useState('')
   const [frequency, setFrequency] = useState<Habit['frequency']>('daily')
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Habit | null>(null)
 
   const days = lastNDates(7)
   const monthDays = lastNDates(28)
@@ -33,15 +40,17 @@ export function HabitsView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
-          <h1 className="pixel-heading">Habits</h1>
-          <p className="banner-sub">Weekly consistency &amp; 28-day heatmap · zero streak guilt</p>
-        </div>
-        <span className="pill" style={{ fontWeight: 600 }}>
-          {habits.filter((h) => h.completedDates.includes(today)).length} / {habits.length} today
-        </span>
-      </div>
+      <WorkspaceHero
+        profile={profile}
+        customCoverUrl={customCoverUrl}
+        title="Habits"
+        subtitle="Weekly consistency & 28-day heatmap · zero streak guilt"
+        actions={
+          <span className="pill" style={{ fontWeight: 600 }}>
+            {habits.filter((h) => h.completedDates.includes(today)).length} / {habits.length} today
+          </span>
+        }
+      />
 
       <form
         onSubmit={handleAdd}
@@ -170,7 +179,7 @@ export function HabitsView({
                   <button
                     type="button"
                     className="btn btn-sm"
-                    onClick={() => onDeleteHabit(habit.id)}
+                    onClick={() => setPendingDelete(habit)}
                     aria-label="Delete habit"
                     style={{ padding: '0 7px', color: 'var(--text-muted)' }}
                   >
@@ -227,6 +236,20 @@ export function HabitsView({
           <div className="empty-state">No habits yet. Start with one small daily ritual above.</div>
         )}
       </div>
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={`Delete habit "${pendingDelete?.title ?? ''}"?`}
+        description="This removes the habit and its local check-in history from this workspace."
+        confirmLabel="Delete habit"
+        danger
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return
+          const id = pendingDelete.id
+          setPendingDelete(null)
+          onDeleteHabit(id)
+        }}
+      />
     </div>
   )
 }

@@ -1,12 +1,12 @@
 import { ArrowRight, Check, CheckCircle2, Flame, Palette, Play, Plus, Timer } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { getProfileCoverStyle } from '@/lib/covers'
-import { phourApi } from '@/lib/phour-bridge'
+import { useState } from 'react'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { todayIso } from '@/lib/theme'
 import type { FocusSession, Habit, NavSection, Profile, Task } from '@/types/phour'
 
 interface HomeViewProps {
   profile: Profile | undefined
+  customCoverUrl: string | null
   tasks: Task[]
   habits: Habit[]
   sessions: FocusSession[]
@@ -20,6 +20,7 @@ interface HomeViewProps {
 
 export function HomeView({
   profile,
+  customCoverUrl,
   tasks,
   habits,
   sessions,
@@ -32,28 +33,7 @@ export function HomeView({
 }: HomeViewProps) {
   const [quickTitle, setQuickTitle] = useState('')
   const [focusPreset, setFocusPreset] = useState(25)
-  const [customCoverUrl, setCustomCoverUrl] = useState<string | null>(null)
 
-  useEffect(() => {
-    let active = true
-    if (profile?.coverImagePath) {
-      void phourApi
-        .readFileDataUrl(profile.coverImagePath)
-        .then((url) => {
-          if (active) setCustomCoverUrl(url)
-        })
-        .catch(() => {
-          if (active) setCustomCoverUrl(null)
-        })
-    } else {
-      setCustomCoverUrl(null)
-    }
-    return () => {
-      active = false
-    }
-  }, [profile?.coverImagePath])
-
-  const { style: coverStyle, hasCustomBg } = getProfileCoverStyle(profile, customCoverUrl)
   const profileName = profile?.name ?? 'Personal'
 
   const today = todayIso()
@@ -99,35 +79,32 @@ export function HomeView({
 
   return (
     <div className="workspace-inner">
-      <div
-        className={`hero-banner ${hasCustomBg ? 'has-cover' : ''}`}
-        style={coverStyle}
-      >
-        <div style={{ position: 'relative', zIndex: 1 }}>
-          <h1 className="pixel-heading">{greeting}</h1>
-          <p className="banner-sub">
-            {weekday} · {profileName} (offline local vault)
-          </p>
-        </div>
-        <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            className="btn btn-sm hero-btn"
-            onClick={onOpenCoverModal}
-          >
-            <Palette size={13} />
-            <span>Cover</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm hero-btn"
-            onClick={() => onNavigate('notes')}
-          >
-            <span>Open Vault</span>
-            <ArrowRight size={13} />
-          </button>
-        </div>
-      </div>
+      <WorkspaceHero
+        profile={profile}
+        customCoverUrl={customCoverUrl}
+        title={greeting}
+        subtitle={`${weekday} · ${profileName} (offline local vault)`}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn btn-sm hero-btn"
+              onClick={onOpenCoverModal}
+            >
+              <Palette size={13} />
+              <span>Cover</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm hero-btn"
+              onClick={() => onNavigate('notes')}
+            >
+              <span>Open Vault</span>
+              <ArrowRight size={13} />
+            </button>
+          </>
+        }
+      />
 
       {/* Local Weekly Insights Strip */}
       <div className="insights-strip">

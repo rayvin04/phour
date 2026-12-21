@@ -4,6 +4,7 @@ import { CommandPalette } from '@/components/CommandPalette'
 import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
+import { Toast } from '@/components/Toast'
 import { WorkspaceCoverModal } from '@/components/WorkspaceCoverModal'
 import { phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
@@ -86,6 +87,15 @@ function MainDesktopApp({
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
   const [coverModalProfileId, setCoverModalProfileId] = useState<string | null>(null)
+  const [customCoverUrl, setCustomCoverUrl] = useState<string | null>(null)
+  const [toastMsg, setToastMsg] = useState<string | null>(null)
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg)
+    window.setTimeout(() => {
+      setToastMsg((cur) => (cur === msg ? null : cur))
+    }, 2600)
+  }, [])
   const [profilesState, setProfilesState] = useState<ProfilesState>({
     activeProfileId: '',
     profiles: [],
@@ -194,6 +204,25 @@ function MainDesktopApp({
     [profilesState],
   )
 
+  useEffect(() => {
+    let active = true
+    if (activeProfile?.coverImagePath) {
+      void phourApi
+        .readFileDataUrl(activeProfile.coverImagePath)
+        .then((url) => {
+          if (active) setCustomCoverUrl(url)
+        })
+        .catch(() => {
+          if (active) setCustomCoverUrl(null)
+        })
+    } else {
+      setCustomCoverUrl(null)
+    }
+    return () => {
+      active = false
+    }
+  }, [activeProfile?.coverImagePath])
+
   const coverModalProfile = useMemo<Profile | undefined>(
     () =>
       coverModalProfileId
@@ -219,6 +248,7 @@ function MainDesktopApp({
     setActiveExternal(null)
     await phourApi.createProfile(name, customPath, accentId)
     await refreshAll()
+    showToast(`Workspace "${name}" created locally`)
   }
 
   const handleCreateTask = async (input: CreateTaskInput) => {
@@ -312,6 +342,7 @@ function MainDesktopApp({
                 {section === 'home' && (
                   <HomeView
                     profile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     tasks={tasks}
                     habits={habits}
                     sessions={sessions}
@@ -335,6 +366,8 @@ function MainDesktopApp({
 
                 {section === 'tasks' && (
                   <TasksView
+                    profile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     tasks={tasks}
                     onCreateTask={(input) => void handleCreateTask(input)}
                     onToggleTask={(t) => void handleToggleTask(t)}
@@ -348,6 +381,8 @@ function MainDesktopApp({
 
                 {section === 'habits' && (
                   <HabitsView
+                    profile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     habits={habits}
                     onCreateHabit={(title, freq) => void handleCreateHabit(title, freq)}
                     onToggleDate={(id, d) => void handleToggleHabitDate(id, d)}
@@ -357,6 +392,8 @@ function MainDesktopApp({
 
                 {section === 'focus' && (
                   <FocusView
+                    profile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     initialMinutes={focusMinutes}
                     sessions={sessions}
                     openTasks={tasks.filter((t) => !t.archived && !t.completed)}
@@ -366,6 +403,8 @@ function MainDesktopApp({
 
                 {section === 'notes' && (
                   <NotesView
+                    profile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     notes={notes}
                     openedFiles={openedFiles}
                     selectedNoteId={selectedNoteId}
@@ -390,6 +429,7 @@ function MainDesktopApp({
                       const next = await phourApi.listNotes()
                       setNotes(next)
                       if (selectedNoteId === id) setSelectedNoteId(next[0]?.id ?? null)
+                      showToast('Note moved to Trash · Recover anytime in Settings')
                     }}
                     onPopSticky={(noteId) => void phourApi.openStickyNote(noteId)}
                     onNotesMutated={() => void phourApi.listNotes().then(setNotes)}
@@ -408,6 +448,8 @@ function MainDesktopApp({
 
                 {section === 'files' && (
                   <FilesView
+                    profile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     folders={folders}
                     vaultPath={activeProfile?.vaultPath ?? ''}
                     onFoldersChanged={() =>
@@ -426,6 +468,7 @@ function MainDesktopApp({
                   <SettingsView
                     profiles={profilesState.profiles}
                     activeProfile={activeProfile}
+                    customCoverUrl={customCoverUrl}
                     settings={settings}
                     onSwitchProfile={(id) => void handleSwitchProfile(id)}
                     onCreateProfile={handleCreateProfile}
@@ -481,8 +524,13 @@ function MainDesktopApp({
           open={Boolean(coverModalProfile)}
           profile={coverModalProfile}
           onClose={() => setCoverModalProfileId(null)}
-          onUpdated={refreshAll}
+          onUpdated={async () => {
+            await refreshAll()
+            showToast('Workspace cover updated')
+          }}
         />
+
+        <Toast message={toastMsg} />
       </div>
     </LazyMotion>
   )

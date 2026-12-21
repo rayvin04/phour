@@ -10,10 +10,13 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { phourApi } from '@/lib/phour-bridge'
-import type { DocxDocument, FsEntry, MountedFolder } from '@/types/phour'
+import type { DocxDocument, FsEntry, MountedFolder, Profile } from '@/types/phour'
 
 interface FilesViewProps {
+  profile: Profile | undefined
+  customCoverUrl: string | null
   folders: MountedFolder[]
   vaultPath: string
   onFoldersChanged: () => void
@@ -21,6 +24,8 @@ interface FilesViewProps {
 }
 
 export function FilesView({
+  profile,
+  customCoverUrl,
   folders,
   vaultPath,
   onFoldersChanged,
@@ -138,18 +143,18 @@ export function FilesView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
-          <h1 className="pixel-heading">Local Files</h1>
-          <p className="banner-sub">
-            Browse real PC folders right inside Phour · stays 100% on your disk (never uploaded)
-          </p>
-        </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleMountFolder()}>
-          <FolderPlus size={14} />
-          <span>Mount PC Folder</span>
-        </button>
-      </div>
+      <WorkspaceHero
+        profile={profile}
+        customCoverUrl={customCoverUrl}
+        title="Local Files"
+        subtitle="Browse real PC folders right inside Phour · stays 100% on your disk (never uploaded)"
+        actions={
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleMountFolder()}>
+            <FolderPlus size={14} />
+            <span>Mount PC Folder</span>
+          </button>
+        }
+      />
 
       {error && (
         <div className="card" style={{ borderColor: 'rgba(251,113,133,0.4)', color: 'var(--rose)', fontSize: 13 }}>

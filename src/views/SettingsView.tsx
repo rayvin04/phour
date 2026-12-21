@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { phourApi } from '@/lib/phour-bridge'
 import { ACCENT_PRESETS } from '@/lib/theme'
 import type {
@@ -35,6 +36,7 @@ import type {
 interface SettingsViewProps {
   profiles: Profile[]
   activeProfile: Profile | undefined
+  customCoverUrl: string | null
   settings: AppSettings
   onSwitchProfile: (id: string) => void
   onCreateProfile: (name: string) => Promise<void>
@@ -49,6 +51,7 @@ interface SettingsViewProps {
 export function SettingsView({
   profiles,
   activeProfile,
+  customCoverUrl,
   settings,
   onSwitchProfile,
   onCreateProfile,
@@ -171,12 +174,12 @@ export function SettingsView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
-          <h1 className="pixel-heading">Settings</h1>
-          <p className="banner-sub">Offline local profiles, Windows widgets, and optional Phour Web bridge</p>
-        </div>
-      </div>
+      <WorkspaceHero
+        profile={activeProfile}
+        customCoverUrl={customCoverUrl}
+        title="Settings"
+        subtitle="Offline local profiles, Windows widgets, local MCP server, and optional Phour Web bridge"
+      />
 
       {/* 1. Local Workspaces */}
       <section className="card stack" style={{ gap: 14 }}>

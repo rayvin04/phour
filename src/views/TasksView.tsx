@@ -1,10 +1,13 @@
 import { Check, Plus, Save, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { phourApi } from '@/lib/phour-bridge'
 import { todayIso } from '@/lib/theme'
-import type { CreateTaskInput, Subtask, Task, TaskPriority, UpdateTaskInput } from '@/types/phour'
+import type { CreateTaskInput, Profile, Subtask, Task, TaskPriority, UpdateTaskInput } from '@/types/phour'
 
 interface TasksViewProps {
+  profile: Profile | undefined
+  customCoverUrl: string | null
   tasks: Task[]
   onCreateTask: (input: CreateTaskInput) => void
   onToggleTask: (task: Task) => void
@@ -13,6 +16,8 @@ interface TasksViewProps {
 }
 
 export function TasksView({
+  profile,
+  customCoverUrl,
   tasks,
   onCreateTask,
   onToggleTask,
@@ -203,28 +208,30 @@ export function TasksView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
-          <h1 className="pixel-heading">Tasks</h1>
-          <p className="banner-sub">Instant local SQLite storage · zero latency</p>
-        </div>
-        <div className="segmented">
-          <button
-            type="button"
-            className={viewMode === 'board' ? 'active' : ''}
-            onClick={() => setViewMode('board')}
-          >
-            Board
-          </button>
-          <button
-            type="button"
-            className={viewMode === 'list' ? 'active' : ''}
-            onClick={() => setViewMode('list')}
-          >
-            List
-          </button>
-        </div>
-      </div>
+      <WorkspaceHero
+        profile={profile}
+        customCoverUrl={customCoverUrl}
+        title="Tasks"
+        subtitle="Instant local SQLite storage · zero latency"
+        actions={
+          <div className="segmented">
+            <button
+              type="button"
+              className={viewMode === 'board' ? 'active' : ''}
+              onClick={() => setViewMode('board')}
+            >
+              Board
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'list' ? 'active' : ''}
+              onClick={() => setViewMode('list')}
+            >
+              List
+            </button>
+          </div>
+        }
+      />
 
       {/* Signature Phour Colored Pixel Counters */}
       <div className="stat-grid-4">

@@ -16,9 +16,10 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { countWords, parseMarkdownBlocks, tokenizeInline } from '@/lib/markdown'
 import { phourApi } from '@/lib/phour-bridge'
-import type { DocxDocument, NoteItem, OpenedFile } from '@/types/phour'
+import type { DocxDocument, NoteItem, OpenedFile, Profile } from '@/types/phour'
 
 export interface ActiveExternalState {
   path: string
@@ -30,6 +31,8 @@ export interface ActiveExternalState {
 }
 
 interface NotesViewProps {
+  profile: Profile | undefined
+  customCoverUrl: string | null
   notes: NoteItem[]
   openedFiles: OpenedFile[]
   selectedNoteId: string | null
@@ -45,6 +48,8 @@ interface NotesViewProps {
 }
 
 export function NotesView({
+  profile,
+  customCoverUrl,
   notes,
   openedFiles,
   selectedNoteId,
@@ -236,50 +241,52 @@ export function NotesView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
-          <h1 className="pixel-heading">Notes &amp; Docs</h1>
-          <p className="banner-sub">
-            Organize vault notes in folders &amp; keep opened PC files (`.md`, `.txt`, `.docx`, `.pdf`, images) right at hand
-          </p>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div className="segmented">
-            <button
-              type="button"
-              className={layout === 'split' ? 'active' : ''}
-              onClick={() => setLayout('split')}
-              title="Editor view"
-            >
-              <Rows3 size={13} style={{ display: 'block' }} />
+      <WorkspaceHero
+        profile={profile}
+        customCoverUrl={customCoverUrl}
+        title="Notes & Docs"
+        subtitle="Organize vault notes in folders & keep opened PC files (.md, .txt, .docx, .pdf, images) right at hand"
+        actions={
+          <>
+            <div className="segmented">
+              <button
+                type="button"
+                className={layout === 'split' ? 'active' : ''}
+                onClick={() => setLayout('split')}
+                title="Editor view"
+                aria-label="Editor view"
+              >
+                <Rows3 size={13} style={{ display: 'block' }} />
+              </button>
+              <button
+                type="button"
+                className={layout === 'grid' ? 'active' : ''}
+                onClick={() => setLayout('grid')}
+                title="Card grid"
+                aria-label="Card grid"
+              >
+                <LayoutGrid size={13} style={{ display: 'block' }} />
+              </button>
+            </div>
+            <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleOpenExternalDoc()}>
+              <FolderOpen size={13} />
+              <span>Open PC File</span>
+            </button>
+            <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleNew('txt')}>
+              <FilePlus size={13} />
+              <span>.txt</span>
             </button>
             <button
               type="button"
-              className={layout === 'grid' ? 'active' : ''}
-              onClick={() => setLayout('grid')}
-              title="Card grid"
+              className="btn btn-primary btn-sm"
+              onClick={() => void handleNew('md')}
             >
-              <LayoutGrid size={13} style={{ display: 'block' }} />
+              <FilePlus size={13} />
+              <span>New .md</span>
             </button>
-          </div>
-          <button type="button" className="btn btn-sm" onClick={() => void handleOpenExternalDoc()}>
-            <FolderOpen size={13} />
-            <span>Open PC File</span>
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => void handleNew('txt')}>
-            <FilePlus size={13} />
-            <span>.txt</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => void handleNew('md')}
-          >
-            <FilePlus size={13} />
-            <span>New .md</span>
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Folder filter pills */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

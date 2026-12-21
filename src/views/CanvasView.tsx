@@ -1,5 +1,6 @@
-import { Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Grid3x3, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { phourApi } from '@/lib/phour-bridge'
 import type { CanvasCard } from '@/types/phour'
 
@@ -7,6 +8,8 @@ interface CanvasViewProps {
   cards: CanvasCard[]
   onCardsChanged: () => Promise<void>
 }
+
+const GRID_SIZE = 24
 
 const CARD_COLORS: { id: string; label: string; bg: string; border: string }[] = [
   { id: 'default', label: 'Slate', bg: 'var(--bg-surface)', border: 'var(--border-strong)' },
@@ -16,35 +19,68 @@ const CARD_COLORS: { id: string; label: string; bg: string; border: string }[] =
   { id: 'rose', label: 'Rose', bg: 'rgba(244, 63, 94, 0.12)', border: 'rgba(244, 63, 94, 0.38)' },
 ]
 
+function maybeSnap(val: number, enabled: boolean): number {
+  return enabled ? Math.round(val / GRID_SIZE) * GRID_SIZE : Math.round(val)
+}
+
 export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
-  const [draftPositions, setDraftPositions] = useState<Record<string, { x: number; y: number }>>({})
+  const [snapToGrid, setSnapToGrid] = useState(true)
+  const [pendingDelete, setPendingDelete] = useState<CanvasCard | null>(null)
+  const [draftFrames, setDraftFrames] = useState<
+    Record<string, { x: number; y: number; width: number; height: number }>
+  >({})
   const [draftEdits, setDraftEdits] = useState<Record<string, { title?: string; content?: string }>>({})
   const boardRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
-    | { kind: 'card'; cardId: string; startX: number; startY: number; origX: number; origY: number }
+    | {
+        kind: 'card'
+        cardId: string
+        startX: number
+        startY: number
+        origX: number
+        origY: number
+        origW: number
+        origH: number
+      }
+    | {
+        kind: 'resize'
+        cardId: string
+        startX: number
+        startY: number
+        origX: number
+        origY: number
+        origW: number
+        origH: number
+      }
     | null
   >(null)
 
-  const handleAddCard = async () => {
-    const offset = (cards.length % 6) * 28
-    const worldX = Math.round((-pan.x + 80 + offset) / zoom)
-    const worldY = Math.round((-pan.y + 80 + offset) / zoom)
+  const handleAddCardAt = async (worldX: number, worldY: number) => {
     await phourApi.createCanvasCard({
       title: 'Idea card',
       content: '',
       color: 'default',
-      x: Math.max(20, worldX),
-      y: Math.max(20, worldY),
+      x: Math.max(GRID_SIZE, maybeSnap(worldX, snapToGrid)),
+      y: Math.max(GRID_SIZE, maybeSnap(worldY, snapToGrid)),
+      width: 264,
+      height: 192,
     })
     await onCardsChanged()
   }
 
+  const handleAddCard = async () => {
+    const offset = (cards.length % 6) * GRID_SIZE
+    const worldX = (-pan.x + 72 + offset) / zoom
+    const worldY = (-pan.y + 72 + offset) / zoom
+    await handleAddCardAt(worldX, worldY)
+  }
+
   const handleDeleteCard = async (id: string) => {
     await phourApi.deleteCanvasCard(id)
-    setDraftPositions((prev) => {
+    setDraftFrames((prev) => {
       const next = { ...prev }
       delete next[id]
       return next
@@ -88,6 +124,15 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     e.currentTarget.setPointerCapture(e.pointerId)
   }
 
+  const onBoardDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.canvasBg) return
+    const rect = boardRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const worldX = (e.clientX - rect.left - pan.x) / zoom - 120
+    const worldY = (e.clientY - rect.top - pan.y) / zoom - 60
+    void handleAddCardAt(worldX, worldY)
+  }
+
   const onBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current
     if (!drag) return
@@ -95,12 +140,25 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     const dy = e.clientY - drag.startY
     if (drag.kind === 'pan') {
       setPan({ x: drag.origX + dx, y: drag.origY + dy })
-    } else {
-      const nextX = drag.origX + dx / zoom
-      const nextY = drag.origY + dy / zoom
-      setDraftPositions((prev) => ({
+    } else if (drag.kind === 'card') {
+      setDraftFrames((prev) => ({
         ...prev,
-        [drag.cardId]: { x: Math.round(nextX), y: Math.round(nextY) },
+        [drag.cardId]: {
+          x: Math.round(drag.origX + dx / zoom),
+          y: Math.round(drag.origY + dy / zoom),
+          width: drag.origW,
+          height: drag.origH,
+        },
+      }))
+    } else if (drag.kind === 'resize') {
+      setDraftFrames((prev) => ({
+        ...prev,
+        [drag.cardId]: {
+          x: drag.origX,
+          y: drag.origY,
+          width: Math.max(200, Math.round(drag.origW + dx / zoom)),
+          height: Math.max(140, Math.round(drag.origH + dy / zoom)),
+        },
       }))
     }
   }
@@ -108,10 +166,23 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
   const onBoardPointerUp = async () => {
     const drag = dragRef.current
     dragRef.current = null
-    if (!drag || drag.kind !== 'card') return
-    const pos = draftPositions[drag.cardId]
-    if (!pos) return
-    await phourApi.updateCanvasCard({ id: drag.cardId, x: pos.x, y: pos.y })
+    if (!drag || drag.kind === 'pan') return
+    const frame = draftFrames[drag.cardId]
+    if (!frame) return
+    const snapped = {
+      x: maybeSnap(frame.x, snapToGrid),
+      y: maybeSnap(frame.y, snapToGrid),
+      width: Math.max(200, maybeSnap(frame.width, snapToGrid)),
+      height: Math.max(140, maybeSnap(frame.height, snapToGrid)),
+    }
+    setDraftFrames((prev) => ({ ...prev, [drag.cardId]: snapped }))
+    await phourApi.updateCanvasCard({
+      id: drag.cardId,
+      x: snapped.x,
+      y: snapped.y,
+      width: snapped.width,
+      height: snapped.height,
+    })
     await onCardsChanged()
   }
 
@@ -130,13 +201,39 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
 
   return (
     <div className="workspace-inner" style={{ maxWidth: '100%' }}>
-      <div className="card" style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <div
+        className="card"
+        style={{
+          padding: '12px 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <h1 className="pixel-heading" style={{ fontSize: 13 }}>Canvas</h1>
-          <span className="pill">{cards.length} {cards.length === 1 ? 'card' : 'cards'} · saved locally</span>
+          <span className="pill">
+            {cards.length} {cards.length === 1 ? 'card' : 'cards'} · double-click board to add
+          </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setSnapToGrid((s) => !s)}
+            title="Snap cards to 24px grid"
+            style={
+              snapToGrid
+                ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--text-primary)' }
+                : undefined
+            }
+          >
+            <Grid3x3 size={13} />
+            <span>Snap</span>
+          </button>
           <button
             type="button"
             className="btn btn-sm"
@@ -177,6 +274,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
         onPointerCancel={() => {
           dragRef.current = null
         }}
+        onDoubleClick={onBoardDoubleClick}
         onWheel={onBoardWheel}
         style={{
           backgroundPosition: `${pan.x}px ${pan.y}px`,
@@ -192,7 +290,12 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
           }}
         >
           {cards.map((card) => {
-            const pos = draftPositions[card.id] ?? { x: card.x, y: card.y }
+            const frame = draftFrames[card.id] ?? {
+              x: card.x,
+              y: card.y,
+              width: card.width || 264,
+              height: card.height || 192,
+            }
             const colorCfg = CARD_COLORS.find((c) => c.id === card.color) ?? CARD_COLORS[0]
             const edit = draftEdits[card.id]
             const titleVal = edit?.title !== undefined ? edit.title : card.title
@@ -203,10 +306,10 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                 key={card.id}
                 className="canvas-card"
                 style={{
-                  left: pos.x,
-                  top: pos.y,
-                  width: card.width || 260,
-                  minHeight: card.height || 170,
+                  left: frame.x,
+                  top: frame.y,
+                  width: frame.width,
+                  height: frame.height,
                   background: colorCfg.bg,
                   borderColor: colorCfg.border,
                 }}
@@ -221,8 +324,10 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                       cardId: card.id,
                       startX: e.clientX,
                       startY: e.clientY,
-                      origX: pos.x,
-                      origY: pos.y,
+                      origX: frame.x,
+                      origY: frame.y,
+                      origW: frame.width,
+                      origH: frame.height,
                     }
                     boardRef.current?.setPointerCapture(e.pointerId)
                   }}
@@ -233,6 +338,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                         key={swatch.id}
                         type="button"
                         title={swatch.label}
+                        aria-label={`Set card color ${swatch.label}`}
                         onClick={() => void handleColorChange(card, swatch.id)}
                         style={{
                           width: 11,
@@ -254,7 +360,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                     className="win-btn"
                     style={{ width: 22, height: 22, borderRadius: 6 }}
                     aria-label="Delete card"
-                    onClick={() => void handleDeleteCard(card.id)}
+                    onClick={() => setPendingDelete(card)}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -284,6 +390,38 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                   }
                   onBlur={() => void flushCardEdit(card)}
                 />
+
+                {/* Bottom-right resize grip */}
+                <div
+                  role="presentation"
+                  title="Drag to resize card"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    dragRef.current = {
+                      kind: 'resize',
+                      cardId: card.id,
+                      startX: e.clientX,
+                      startY: e.clientY,
+                      origX: frame.x,
+                      origY: frame.y,
+                      origW: frame.width,
+                      origH: frame.height,
+                    }
+                    boardRef.current?.setPointerCapture(e.pointerId)
+                  }}
+                  style={{
+                    position: 'absolute',
+                    right: 2,
+                    bottom: 2,
+                    width: 14,
+                    height: 14,
+                    cursor: 'nwse-resize',
+                    borderRadius: 3,
+                    background:
+                      'linear-gradient(135deg, transparent 50%, var(--border-strong) 50%, var(--border-strong) 68%, transparent 68%, transparent 78%, var(--border-strong) 78%)',
+                    opacity: 0.75,
+                  }}
+                />
               </div>
             )
           })}
@@ -307,8 +445,8 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
             <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
               Your offline spatial canvas
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 340 }}>
-              Drag cards anywhere to map ideas, projects, and notes. Drag the background to pan or hold Ctrl + scroll to zoom.
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 360, textWrap: 'pretty' }}>
+              Double-click anywhere on the grid to drop a card, drag corners to resize, pan by dragging empty space, or hold Ctrl + scroll to zoom.
             </div>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddCard()}>
               <Plus size={14} />
@@ -317,6 +455,21 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={`Delete card "${pendingDelete?.title || 'Untitled card'}"?`}
+        description="This removes the card from your local spatial canvas."
+        confirmLabel="Delete card"
+        danger
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return
+          const id = pendingDelete.id
+          setPendingDelete(null)
+          await handleDeleteCard(id)
+        }}
+      />
     </div>
   )
 }

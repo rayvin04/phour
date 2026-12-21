@@ -1,9 +1,12 @@
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
-import type { FocusSession, Task } from '@/types/phour'
+import type { FocusSession, Profile, Task } from '@/types/phour'
 
 interface FocusViewProps {
+  profile: Profile | undefined
+  customCoverUrl: string | null
   initialMinutes: number
   sessions: FocusSession[]
   openTasks: Task[]
@@ -32,6 +35,8 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 }
 
 export function FocusView({
+  profile,
+  customCoverUrl,
   initialMinutes,
   sessions,
   openTasks,
@@ -152,13 +157,13 @@ export function FocusView({
 
   return (
     <div className="workspace-inner">
-      <div className="hero-banner">
-        <div>
-          <h1 className="pixel-heading">Focus Runway</h1>
-          <p className="banner-sub">Drag the arc dial or pick a preset · logs to your local profile</p>
-        </div>
-        <span className="pill">{totalMinutesLogged}m logged</span>
-      </div>
+      <WorkspaceHero
+        profile={profile}
+        customCoverUrl={customCoverUrl}
+        title="Focus Runway"
+        subtitle="Drag the arc dial or pick a preset · logs to your local profile"
+        actions={<span className="pill">{totalMinutesLogged}m logged</span>}
+      />
 
       <div
         className="card"
