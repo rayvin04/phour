@@ -489,6 +489,10 @@ export const phourApi = {
     window.open(`${window.location.origin}/?surface=widget-${kind}`, `phour-${kind}`, 'width=350,height=430')
     return true
   },
+  async closeAllFloatingWindows(): Promise<number> {
+    if (isTauriRuntime()) return invoke('close_all_floating_windows')
+    return 0
+  },
   async setWindowPin(alwaysOnTop: boolean): Promise<void> {
     if (!isTauriRuntime()) return
     const win = getCurrentWindow()

@@ -6,6 +6,7 @@
   --accent: #6d4aff;
   --accent-soft: rgba(109, 74, 255, 0.16);
   --orchid: #a18cbf;
+  --plum: #363047;
 
   --cyan: #22d3ee;
   --emerald: #34d399;
@@ -13,8 +14,8 @@
   --amber: #fbbf24;
 
   --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-md: 11px;
+  --radius-lg: 14px;
 }
 
 /* Official Phour Brand Palette:
@@ -23,35 +24,45 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg-app: #0b1018;
-  --bg-sidebar: #101622;
-  --bg-surface: #171e2b;
-  --bg-surface-hover: #1e2636;
-  --bg-elevated: #1e2636;
-  --bg-input: #0e141f;
-  --border-subtle: rgba(167, 170, 184, 0.12);
-  --border-strong: rgba(167, 170, 184, 0.22);
+  --bg-canvas: #0d131d;
+  --bg-sidebar: #0e1420;
+  --bg-surface: #141b27;
+  --bg-surface-hover: #1b2333;
+  --bg-elevated: #171e2b;
+  --bg-input: #0a0f17;
+  --border-subtle: rgba(167, 170, 184, 0.10);
+  --border-strong: rgba(167, 170, 184, 0.20);
   --text-primary: #f1eee8;
   --text-secondary: #a7aab8;
-  --text-muted: #767c8e;
-  --banner-bg: linear-gradient(115deg, rgba(54, 48, 71, 0.65) 0%, rgba(23, 30, 43, 0.92) 100%);
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --text-muted: #6f7689;
+  --banner-bg:
+    radial-gradient(ellipse 65% 130% at 88% 50%, rgba(34, 211, 238, 0.08), transparent 62%),
+    linear-gradient(120deg, rgba(54, 48, 71, 0.56) 0%, rgba(20, 27, 39, 0.96) 68%);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.28), var(--specular-top);
+  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
   --bg-app: #f1eee8;
-  --bg-sidebar: #e9e5dd;
-  --bg-surface: #faf8f4;
-  --bg-surface-hover: #f3f0e9;
+  --bg-canvas: #f4f1ec;
+  --bg-sidebar: #eae6de;
+  --bg-surface: #fcfbf8;
+  --bg-surface-hover: #f3f0ea;
   --bg-elevated: #ffffff;
-  --bg-input: #f4f1eb;
-  --border-subtle: rgba(11, 16, 24, 0.09);
+  --bg-input: #f2efe9;
+  --border-subtle: rgba(11, 16, 24, 0.08);
   --border-strong: rgba(11, 16, 24, 0.16);
   --text-primary: #0b1018;
   --text-secondary: #343c4a;
-  --text-muted: #677080;
-  --banner-bg: linear-gradient(115deg, rgba(161, 140, 191, 0.22) 0%, rgba(250, 248, 244, 0.95) 100%);
-  --shadow-card: 0 1px 2px rgba(11, 16, 24, 0.05);
+  --text-muted: #6a7282;
+  --banner-bg:
+    radial-gradient(ellipse 60% 130% at 90% 45%, rgba(161, 140, 191, 0.22), transparent 65%),
+    linear-gradient(120deg, rgba(252, 251, 248, 0.98) 0%, rgba(241, 238, 232, 0.95) 100%);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --shadow-card: 0 1px 3px rgba(11, 16, 24, 0.05), var(--specular-top);
+  --shadow-pop: 0 12px 32px rgba(11, 16, 24, 0.14);
 }
 
 *,
@@ -72,6 +83,7 @@ body,
   color: var(--text-primary);
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   user-select: none;
 }
 
@@ -92,8 +104,8 @@ textarea {
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -103,4 +115,7 @@ textarea {
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }

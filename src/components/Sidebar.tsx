@@ -21,6 +21,16 @@ interface SidebarProps {
   onNewSticky: () => void
 }
 
+const NAV_COLORS: Record<NavSection, string> = {
+  home: 'var(--accent)',
+  tasks: 'var(--cyan)',
+  habits: 'var(--emerald)',
+  focus: '#60a5fa',
+  notes: 'var(--amber)',
+  files: 'var(--orchid)',
+  settings: 'var(--text-secondary)',
+}
+
 const PRIMARY_ITEMS: { id: NavSection; label: string; icon: typeof Home }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
@@ -66,7 +76,11 @@ export function Sidebar({
           />
         )}
         <span className="nav-item-content">
-          <Icon size={16} className="nav-icon" />
+          <Icon
+            size={16}
+            className="nav-icon"
+            style={{ color: isActive ? NAV_COLORS[item.id] : undefined }}
+          />
           <span>{item.label}</span>
           {badge !== null && <span className="nav-badge">{badge}</span>}
         </span>

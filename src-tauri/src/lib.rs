@@ -392,6 +392,11 @@ fn toggle_widget(app: AppHandle, kind: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn close_all_floating_windows(app: AppHandle) -> usize {
+    widgets::close_all_floating_windows(&app)
+}
+
+#[tauri::command]
 fn set_window_pin(app: AppHandle, label: String, always_on_top: bool) -> Result<(), String> {
     widgets::set_window_always_on_top(&app, &label, always_on_top)
 }
@@ -544,10 +549,11 @@ pub fn run() {
             let sticky_item = MenuItem::with_id(app, "new_sticky", "New Sticky Note (Ctrl+Alt+N)", true, None::<&str>)?;
             let todo_item = MenuItem::with_id(app, "toggle_todo", "Toggle Today Widget", true, None::<&str>)?;
             let habits_item = MenuItem::with_id(app, "toggle_habits", "Toggle Habits Widget", true, None::<&str>)?;
+            let close_all_item = MenuItem::with_id(app, "close_floating", "Close All Stickies & Widgets", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Phour", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &sticky_item, &todo_item, &habits_item, &quit_item],
+                &[&show_item, &sticky_item, &todo_item, &habits_item, &close_all_item, &quit_item],
             )?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -569,6 +575,9 @@ pub fn run() {
                     }
                     "toggle_habits" => {
                         let _ = widgets::toggle_desktop_widget(app, "habits");
+                    }
+                    "close_floating" => {
+                        let _ = widgets::close_all_floating_windows(app);
                     }
                     "quit" => {
                         app.exit(0);
@@ -676,6 +685,7 @@ pub fn run() {
             open_sticky_note,
             save_sticky_window_state,
             toggle_widget,
+            close_all_floating_windows,
             set_window_pin,
             has_sync_token,
             save_sync_token,

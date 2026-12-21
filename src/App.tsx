@@ -28,9 +28,13 @@ import { SettingsView } from '@/views/SettingsView'
 import { TasksView } from '@/views/TasksView'
 
 export function App() {
-  const params = new URLSearchParams(window.location.search)
-  const surface = params.get('surface')
-  const surfaceNoteId = params.get('noteId')
+  // Parse hash fragment first (Tauri production embedded resolver uses #surface=...),
+  // falling back to query string for Vite browser dev preview (?surface=...).
+  const hashRaw = window.location.hash.replace(/^#/, '')
+  const hashParams = new URLSearchParams(hashRaw)
+  const searchParams = new URLSearchParams(window.location.search)
+  const surface = hashParams.get('surface') ?? searchParams.get('surface')
+  const surfaceNoteId = hashParams.get('noteId') ?? searchParams.get('noteId')
 
   const [settings, setSettings] = useState<AppSettings>({
     theme: 'dark',
@@ -253,6 +257,7 @@ function MainDesktopApp({
             })
           }
           onNewSticky={() => void handleNewSticky()}
+          onOpenCommandPalette={() => setPaletteOpen(true)}
           onOpenSettingsProfiles={() => setSection('settings')}
         />
 

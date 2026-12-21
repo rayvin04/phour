@@ -20,7 +20,19 @@ export function HabitsWidgetSurface() {
     void phourApi.subscribeDataChanges(() => void refresh()).then((fn) => {
       unsub = fn
     })
-    return () => unsub?.()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
+        e.preventDefault()
+        void phourApi.closeWindow()
+      } else if (e.key === 'Escape') {
+        void phourApi.closeWindow()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      unsub?.()
+      window.removeEventListener('keydown', onKeyDown)
+    }
   }, [])
 
   const doneCount = habits.filter((h) => h.completedDates.includes(today)).length

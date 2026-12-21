@@ -160,13 +160,13 @@ export function TasksView({
       <span className={`pill pill-${task.priority}`}>{task.priority}</span>
       <button
         type="button"
-        className="btn btn-sm"
+        className="btn btn-sm row-delete"
         onClick={() => {
           if (selectedTaskId === task.id) setSelectedTaskId(null)
           onDeleteTask(task.id)
         }}
         aria-label="Delete task"
-        style={{ padding: '0 7px', color: 'var(--text-muted)' }}
+        style={{ padding: '0 7px', color: 'var(--text-muted)', background: 'transparent', borderColor: 'transparent', boxShadow: 'none' }}
       >
         <Trash2 size={13} />
       </button>

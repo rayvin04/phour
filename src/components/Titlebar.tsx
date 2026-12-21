@@ -2,6 +2,7 @@ import {
   ChevronDown,
   Minus,
   Moon,
+  Search,
   Square,
   StickyNote,
   Sun,
@@ -18,6 +19,7 @@ interface TitlebarProps {
   onSwitchProfile: (id: string) => void
   onToggleTheme: () => void
   onNewSticky: () => void
+  onOpenCommandPalette: () => void
   onOpenSettingsProfiles: () => void
 }
 
@@ -28,6 +30,7 @@ export function Titlebar({
   onSwitchProfile,
   onToggleTheme,
   onNewSticky,
+  onOpenCommandPalette,
   onOpenSettingsProfiles,
 }: TitlebarProps) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -150,6 +153,17 @@ export function Titlebar({
       </div>
 
       <div className="titlebar-right">
+        <button
+          type="button"
+          className="titlebar-search"
+          onClick={onOpenCommandPalette}
+          title="Open command palette (Ctrl+K)"
+        >
+          <Search size={12} />
+          <span>Jump to...</span>
+          <span className="kbd-hint">Ctrl K</span>
+        </button>
+
         <button
           type="button"
           className="titlebar-action"

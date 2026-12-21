@@ -87,30 +87,64 @@ export function HomeView({
             style={{
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
               gap: 16,
-              padding: '12px 14px',
+              padding: '13px 16px',
               borderRadius: 12,
               background: 'var(--bg-app)',
               border: '1px solid var(--border-subtle)',
             }}
           >
-            <div style={{ flex: 1 }}>
+            {/* Circular SVG Progress Ring */}
+            <div style={{ position: 'relative', width: 48, height: 48, flexShrink: 0 }}>
+              <svg width="48" height="48" viewBox="0 0 48 48" style={{ transform: 'rotate(-90deg)' }}>
+                <circle
+                  cx="24"
+                  cy="24"
+                  r="19"
+                  fill="none"
+                  stroke="var(--border-subtle)"
+                  strokeWidth="4.5"
+                />
+                <circle
+                  cx="24"
+                  cy="24"
+                  r="19"
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 19}
+                  strokeDashoffset={2 * Math.PI * 19 * (1 - pct / 100)}
+                  style={{ transition: 'stroke-dashoffset 260ms ease' }}
+                />
+              </svg>
+              <span
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {pct}%
+              </span>
+            </div>
+
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div
                 style={{
                   fontSize: 13.5,
                   fontWeight: 600,
                   marginBottom: 8,
-                  display: 'flex',
-                  justifyContent: 'space-between',
+                  color: 'var(--text-primary)',
                 }}
               >
-                <span>
-                  {doneCount} / {totalCount} done
-                </span>
-                <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                  {pct}%
-                </span>
+                {doneCount} / {totalCount} done
               </div>
               <div
                 style={{
@@ -124,26 +158,35 @@ export function HomeView({
                   style={{
                     width: `${pct}%`,
                     height: '100%',
+                    borderRadius: 999,
                     background: 'var(--accent)',
-                    transition: 'width 200ms ease',
+                    transition: 'width 260ms ease',
                   }}
                 />
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 18, paddingLeft: 12, borderLeft: '1px solid var(--border-subtle)' }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 18,
+                paddingLeft: 16,
+                borderLeft: '1px solid var(--border-subtle)',
+                flexShrink: 0,
+              }}
+            >
               <div style={{ textAlign: 'center' }}>
                 <div
                   style={{
                     fontFamily: 'var(--font-pixel)',
-                    fontSize: 22,
-                    lineHeight: 1,
-                    color: 'var(--text-primary)',
+                    fontSize: 20,
+                    lineHeight: 1.1,
+                    color: 'var(--cyan)',
                   }}
                 >
                   {openCount}
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 4 }}>
                   Open
                 </div>
               </div>
@@ -151,14 +194,14 @@ export function HomeView({
                 <div
                   style={{
                     fontFamily: 'var(--font-pixel)',
-                    fontSize: 22,
-                    lineHeight: 1,
+                    fontSize: 20,
+                    lineHeight: 1.1,
                     color: 'var(--emerald)',
                   }}
                 >
                   {doneCount}
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 4 }}>
                   Done
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import { Pin, PinOff, X } from 'lucide-react'
+import { GripHorizontal, Pin, PinOff, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { phourApi } from '@/lib/phour-bridge'
 import type { NoteItem } from '@/types/phour'
@@ -8,7 +8,7 @@ const COLORS = [
   { id: 'violet', hex: '#8b5cf6' },
   { id: 'mint', hex: '#34d399' },
   { id: 'rose', hex: '#fb7185' },
-  { id: 'slate', hex: '#94a3b8' },
+  { id: 'slate', hex: '#a7aab8' },
 ]
 
 export function StickySurface({ noteId }: { noteId: string }) {
@@ -17,27 +17,52 @@ export function StickySurface({ noteId }: { noteId: string }) {
   const [content, setContent] = useState('')
   const [color, setColor] = useState('amber')
   const [pinned, setPinned] = useState(true)
+  const [saved, setSaved] = useState(true)
   const timerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    void phourApi.getNote(noteId).then((loaded) => {
-      setNote(loaded)
-      setTitle(loaded.title)
-      setContent(loaded.content)
-      setColor(loaded.color === 'default' ? 'amber' : loaded.color)
-    })
+    void phourApi
+      .getNote(noteId)
+      .then((loaded) => {
+        setNote(loaded)
+        setTitle(loaded.title)
+        setContent(loaded.content)
+        setColor(loaded.color === 'default' ? 'amber' : loaded.color)
+      })
+      .catch(() => {
+        setTitle('Quick Note')
+      })
   }, [noteId])
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
+        e.preventDefault()
+        void phourApi.closeWindow()
+      } else if (e.key === 'Escape') {
+        const tag = (e.target as HTMLElement | null)?.tagName
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          void phourApi.closeWindow()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   const scheduleSave = (nextTitle: string, nextContent: string, nextColor: string) => {
+    setSaved(false)
     if (timerRef.current) window.clearTimeout(timerRef.current)
     timerRef.current = window.setTimeout(() => {
-      void phourApi.updateNote({
-        id: noteId,
-        title: nextTitle,
-        content: nextContent,
-        color: nextColor,
-        isSticky: true,
-      })
+      void phourApi
+        .updateNote({
+          id: noteId,
+          title: nextTitle,
+          content: nextContent,
+          color: nextColor,
+          isSticky: true,
+        })
+        .then(() => setSaved(true))
     }, 300)
   }
 
@@ -50,7 +75,11 @@ export function StickySurface({ noteId }: { noteId: string }) {
   return (
     <div className={`surface-shell sticky-shell sticky-${color}`}>
       <header className="surface-bar" data-tauri-drag-region>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} data-tauri-drag-region>
+          <GripHorizontal
+            size={13}
+            style={{ color: 'var(--text-muted)', pointerEvents: 'none', marginRight: 2 }}
+          />
           {COLORS.map((c) => (
             <button
               key={c.id}
@@ -73,11 +102,25 @@ export function StickySurface({ noteId }: { noteId: string }) {
           ))}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+          <span
+            title={saved ? 'Saved to local vault' : 'Saving...'}
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 99,
+              marginRight: 4,
+              background: saved ? 'var(--emerald)' : 'var(--amber)',
+            }}
+          />
           <button
             type="button"
             className="win-btn"
-            style={{ width: 26, height: 24, color: pinned ? 'var(--sticky-accent)' : 'var(--text-muted)' }}
+            style={{
+              width: 26,
+              height: 24,
+              color: pinned ? 'var(--sticky-accent)' : 'var(--text-muted)',
+            }}
             onClick={() => void togglePin()}
             title={pinned ? 'Pinned always on top' : 'Unpinned (desktop layer)'}
           >
@@ -88,6 +131,7 @@ export function StickySurface({ noteId }: { noteId: string }) {
             className="win-btn close"
             style={{ width: 26, height: 24 }}
             onClick={() => void phourApi.closeWindow()}
+            title="Close sticky note (Ctrl+W)"
             aria-label="Close sticky note"
           >
             <X size={13} />
@@ -95,10 +139,10 @@ export function StickySurface({ noteId }: { noteId: string }) {
         </div>
       </header>
 
-      <div className="surface-body" style={{ padding: '10px 13px' }}>
+      <div className="surface-body" style={{ padding: '12px 14px' }}>
         <input
           value={title}
-          placeholder={note ? 'Title...' : 'Loading...'}
+          placeholder={note ? 'Title...' : 'Quick Note'}
           onChange={(e) => {
             setTitle(e.target.value)
             scheduleSave(e.target.value, content, color)
@@ -108,7 +152,7 @@ export function StickySurface({ noteId }: { noteId: string }) {
             background: 'transparent',
             outline: 'none',
             fontWeight: 600,
-            fontSize: 14.5,
+            fontSize: 15,
             color: 'var(--text-primary)',
           }}
         />
@@ -127,7 +171,7 @@ export function StickySurface({ noteId }: { noteId: string }) {
             outline: 'none',
             resize: 'none',
             fontSize: 13.5,
-            lineHeight: 1.55,
+            lineHeight: 1.6,
             color: 'var(--text-primary)',
           }}
         />

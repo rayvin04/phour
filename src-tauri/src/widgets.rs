@@ -24,7 +24,9 @@ pub fn open_sticky_window(
         None => (140.0, 140.0, 310.0, 330.0, true),
     };
 
-    let url = format!("index.html?surface=sticky&noteId={}", note_id);
+    // Use URL hash fragments (not ?query) so Tauri v2's embedded Windows asset
+    // resolver always serves index.html cleanly instead of a blank 404 page.
+    let url = format!("index.html#surface=sticky&noteId={}", note_id);
     WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title("Phour Sticky")
         .inner_size(w, h)
@@ -46,14 +48,14 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
         "todo" => (
             "widget-todo",
             "Phour — Today",
-            "index.html?surface=widget-todo",
+            "index.html#surface=widget-todo",
             340.0,
             420.0,
         ),
         "habits" => (
             "widget-habits",
             "Phour — Habits",
-            "index.html?surface=widget-habits",
+            "index.html#surface=widget-habits",
             330.0,
             340.0,
         ),
@@ -85,6 +87,18 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
         .map_err(|e| format!("Failed opening widget window: {}", e))?;
 
     Ok(true)
+}
+
+pub fn close_all_floating_windows(app: &AppHandle) -> usize {
+    let mut closed = 0usize;
+    for (label, win) in app.webview_windows() {
+        if label.starts_with("sticky-") || label.starts_with("widget-") {
+            if win.close().is_ok() {
+                closed += 1;
+            }
+        }
+    }
+    closed
 }
 
 pub fn set_window_always_on_top(app: &AppHandle, label: &str, on_top: bool) -> Result<(), String> {
