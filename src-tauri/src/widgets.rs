@@ -63,6 +63,15 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
             920.0,
             524.0,
         ),
+        "focus" => (
+            "widget-focus",
+            "Phour — Focus",
+            "index.html#surface=widget-focus",
+            270.0,
+            210.0,
+            960.0,
+            84.0,
+        ),
         _ => return Err(format!("Unknown widget type: {}", kind)),
     };
 
@@ -83,7 +92,7 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
     WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
         .title(title)
         .inner_size(width, height)
-        .min_inner_size(280.0, 260.0)
+        .min_inner_size(if kind == "focus" { 240.0 } else { 280.0 }, if kind == "focus" { 180.0 } else { 260.0 })
         .position(pos_x, pos_y)
         .decorations(false)
         .shadow(true)

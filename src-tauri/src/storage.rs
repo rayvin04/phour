@@ -63,6 +63,7 @@ pub fn load_or_init_profiles() -> Result<ProfilesState, String> {
         cover_preset: None,
         cover_color: None,
         cover_image_path: None,
+        icon_preset: None,
         created_at: now_iso(),
     };
 
@@ -348,6 +349,7 @@ pub fn create_profile(
         cover_preset: None,
         cover_color: None,
         cover_image_path: None,
+        icon_preset: None,
         created_at: now_iso(),
     };
 
@@ -461,6 +463,21 @@ pub fn update_profile_cover(
         found.cover_color = cover_color.filter(|s| !s.trim().is_empty());
     }
 
+    save_profiles_state(state)?;
+    Ok(state.clone())
+}
+
+pub fn update_profile_icon(
+    state: &mut ProfilesState,
+    profile_id: &str,
+    icon_preset: Option<String>,
+) -> Result<ProfilesState, String> {
+    let found = state
+        .profiles
+        .iter_mut()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| "Workspace not found".to_string())?;
+    found.icon_preset = icon_preset.filter(|s| !s.trim().is_empty());
     save_profiles_state(state)?;
     Ok(state.clone())
 }
@@ -2052,6 +2069,73 @@ pub fn export_workspace_backup_zip(
 
     zip.finish().map_err(|e| e.to_string())?;
     Ok(zip_path.to_string_lossy().to_string())
+}
+
+pub fn export_workspace_markdown(
+    conn: &Connection,
+    vault_path: &Path,
+    workspace_name: &str,
+    dest_dir: &Path,
+) -> Result<String, String> {
+    if !dest_dir.exists() {
+        fs::create_dir_all(dest_dir)
+            .map_err(|e| format!("Failed creating destination folder: {}", e))?;
+    }
+    let tasks = list_tasks(conn)?;
+    let habits = list_habits(conn)?;
+    let notes = list_notes(conn, vault_path)?;
+    let sessions = list_focus_sessions(conn)?;
+
+    let mut md = String::new();
+    md.push_str(&format!("# {} — Phour Export\n\n", workspace_name));
+    md.push_str(&format!("Exported: {}\n\n", now_iso()));
+
+    md.push_str("## Tasks\n\n");
+    if tasks.is_empty() {
+        md.push_str("_No tasks._\n\n");
+    } else {
+        for t in &tasks {
+            if t.archived {
+                continue;
+            }
+            let box_mark = if t.completed { "x" } else { " " };
+            let due = t
+                .due_date
+                .as_deref()
+                .map(|d| format!(" (due {})", d))
+                .unwrap_or_default();
+            md.push_str(&format!("- [{}] **{}** [{}]{}\n", box_mark, t.title, t.priority, due));
+        }
+        md.push('\n');
+    }
+
+    md.push_str("## Habits\n\n");
+    if habits.is_empty() {
+        md.push_str("_No habits._\n\n");
+    } else {
+        for h in &habits {
+            md.push_str(&format!("- **{}** ({}) — {}d streak\n", h.title, h.frequency, h.streak));
+        }
+        md.push('\n');
+    }
+
+    let total_mins: i64 = sessions.iter().map(|s| s.duration).sum::<i64>() / 60;
+    md.push_str(&format!("## Focus Sessions\n\nTotal logged: **{} minutes** across {} session(s).\n\n", total_mins, sessions.len()));
+
+    md.push_str("## Notes\n\n");
+    if notes.is_empty() {
+        md.push_str("_No notes._\n");
+    } else {
+        for n in &notes {
+            md.push_str(&format!("### {}\n\n{}\n\n---\n\n", n.title, n.content.trim()));
+        }
+    }
+
+    let safe_ws = sanitize_filename(workspace_name).replace(' ', "-");
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+    let out_path = dest_dir.join(format!("Phour-{}-export-{}.md", safe_ws, stamp));
+    fs::write(&out_path, md).map_err(|e| format!("Failed writing Markdown export: {}", e))?;
+    Ok(out_path.to_string_lossy().to_string())
 }
 
 fn sanitize_filename(name: &str) -> String {

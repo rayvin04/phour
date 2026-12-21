@@ -9,6 +9,7 @@ import { Toast } from '@/components/Toast'
 import { WorkspaceCoverModal } from '@/components/WorkspaceCoverModal'
 import { phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
+import { FocusWidgetSurface } from '@/surfaces/FocusWidgetSurface'
 import { HabitsWidgetSurface } from '@/surfaces/HabitsWidgetSurface'
 import { StickySurface } from '@/surfaces/StickySurface'
 import { TodoWidgetSurface } from '@/surfaces/TodoWidgetSurface'
@@ -71,6 +72,9 @@ export function App() {
   }
   if (surface === 'widget-habits') {
     return <HabitsWidgetSurface />
+  }
+  if (surface === 'widget-focus') {
+    return <FocusWidgetSurface />
   }
 
   return <MainDesktopApp settings={settings} onSettingsChange={setSettings} />

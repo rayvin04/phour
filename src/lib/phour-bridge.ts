@@ -560,9 +560,13 @@ export const phourApi = {
   async saveStickyWindowState(stickyState: StickyWindowState): Promise<void> {
     if (isTauriRuntime()) return invoke('save_sticky_window_state', { stickyState })
   },
-  async toggleWidget(kind: 'todo' | 'habits'): Promise<boolean> {
+  async toggleWidget(kind: 'todo' | 'habits' | 'focus'): Promise<boolean> {
     if (isTauriRuntime()) return invoke('toggle_widget', { kind })
-    window.open(`${window.location.origin}/?surface=widget-${kind}`, `phour-${kind}`, 'width=350,height=430')
+    window.open(
+      `${window.location.origin}/?surface=widget-${kind}`,
+      `phour-${kind}`,
+      kind === 'focus' ? 'width=270,height=210' : 'width=350,height=430',
+    )
     return true
   },
   async closeAllFloatingWindows(): Promise<number> {
@@ -702,6 +706,15 @@ export const phourApi = {
     writePreviewDb(db)
     return db.profiles
   },
+  async updateProfileIcon(profileId: string, iconPreset: string | null): Promise<ProfilesState> {
+    if (isTauriRuntime()) return invoke('update_profile_icon', { profileId, iconPreset })
+    const db = readPreviewDb()
+    db.profiles.profiles = db.profiles.profiles.map((p) =>
+      p.id === profileId ? { ...p, iconPreset } : p,
+    )
+    writePreviewDb(db)
+    return db.profiles
+  },
 
   // Offline Spatial Canvas
   async listCanvasCards(): Promise<CanvasCard[]> {
@@ -778,6 +791,10 @@ export const phourApi = {
   async exportWorkspaceBackupZip(destDir: string): Promise<string> {
     if (isTauriRuntime()) return invoke('export_workspace_backup_zip', { destDir })
     throw new Error('Exporting ZIP backups requires the native desktop app.')
+  },
+  async exportWorkspaceMarkdown(destDir: string): Promise<string> {
+    if (isTauriRuntime()) return invoke('export_workspace_markdown', { destDir })
+    throw new Error('Exporting Markdown snapshots requires the native desktop app.')
   },
 
   // Cloud Sync

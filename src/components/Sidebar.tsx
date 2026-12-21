@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { m } from 'motion/react'
 import { useState } from 'react'
+import { getWorkspaceIconAsset } from '@/lib/covers'
 import { ACCENT_PRESETS } from '@/lib/theme'
 import type { NavSection, Profile } from '@/types/phour'
 
@@ -26,7 +27,7 @@ interface SidebarProps {
   onSelect: (section: NavSection) => void
   openTasksCount: number
   notesCount: number
-  onToggleWidget: (kind: 'todo' | 'habits') => void
+  onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
   onNewSticky: () => void
 }
 
@@ -133,15 +134,25 @@ export function Sidebar({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-              <span
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: 3,
-                  background: accentHex(activeProfile?.accentId),
-                  flexShrink: 0,
-                }}
-              />
+              {getWorkspaceIconAsset(activeProfile?.iconPreset) ? (
+                <img
+                  src={getWorkspaceIconAsset(activeProfile?.iconPreset) ?? ''}
+                  alt=""
+                  width={18}
+                  height={18}
+                  style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }}
+                />
+              ) : (
+                <span
+                  style={{
+                    width: 9,
+                    height: 9,
+                    borderRadius: 3,
+                    background: accentHex(activeProfile?.accentId),
+                    flexShrink: 0,
+                  }}
+                />
+              )}
               <span
                 style={{
                   fontSize: 13,
@@ -287,6 +298,14 @@ export function Sidebar({
         >
           <Repeat size={14} style={{ color: 'var(--emerald)' }} />
           <span>Habits Widget</span>
+        </button>
+        <button
+          type="button"
+          className="widget-chip"
+          onClick={() => onToggleWidget('focus')}
+        >
+          <Clock size={14} style={{ color: '#60a5fa' }} />
+          <span>Focus Timer</span>
         </button>
       </div>
     </aside>

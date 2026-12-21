@@ -13,6 +13,8 @@ pub struct Profile {
     pub cover_color: Option<String>,
     #[serde(default)]
     pub cover_image_path: Option<String>,
+    #[serde(default)]
+    pub icon_preset: Option<String>,
     pub created_at: String,
 }
 

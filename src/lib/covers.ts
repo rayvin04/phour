@@ -114,6 +114,42 @@ export const GRADIENT_COVERS: GradientCoverOption[] = [
   },
 ]
 
+export interface WorkspaceIconOption {
+  id: string
+  name: string
+  asset: string
+}
+
+export const WORKSPACE_ICON_PRESETS: WorkspaceIconOption[] = [
+  { id: 'moon', name: 'Moon', asset: '/workspace-icons/workspace-moon.png' },
+  { id: 'sun', name: 'Sun', asset: '/workspace-icons/workspace-sun.png' },
+  { id: 'sparkles', name: 'Sparkles', asset: '/workspace-icons/workspace-sparkles.png' },
+  { id: 'leaf', name: 'Leaf', asset: '/workspace-icons/workspace-leaf.png' },
+  { id: 'flower', name: 'Flower', asset: '/workspace-icons/workspace-flower.png' },
+  { id: 'mountain', name: 'Mountain', asset: '/workspace-icons/workspace-mountain.png' },
+  { id: 'wave', name: 'Ocean wave', asset: '/workspace-icons/workspace-wave.png' },
+  { id: 'book', name: 'Book', asset: '/workspace-icons/workspace-book.png' },
+  { id: 'journal', name: 'Journal', asset: '/workspace-icons/workspace-journal.png' },
+  { id: 'pencil', name: 'Pencil', asset: '/workspace-icons/workspace-pencil.png' },
+  { id: 'idea', name: 'Lightbulb', asset: '/workspace-icons/workspace-idea.png' },
+  { id: 'code', name: 'Code', asset: '/workspace-icons/workspace-code.png' },
+  { id: 'globe', name: 'Globe', asset: '/workspace-icons/workspace-globe.png' },
+  { id: 'coffee', name: 'Coffee', asset: '/workspace-icons/workspace-coffee.png' },
+  { id: 'music', name: 'Music', asset: '/workspace-icons/workspace-music.png' },
+  { id: 'camera', name: 'Camera', asset: '/workspace-icons/workspace-camera.png' },
+  { id: 'heart', name: 'Heart', asset: '/workspace-icons/workspace-heart.png' },
+  { id: 'rocket', name: 'Rocket', asset: '/workspace-icons/workspace-rocket.png' },
+  { id: 'compass', name: 'Compass', asset: '/workspace-icons/workspace-compass.png' },
+  { id: 'palette', name: 'Palette', asset: '/workspace-icons/workspace-palette.png' },
+  { id: 'briefcase', name: 'Briefcase', asset: '/workspace-icons/workspace-briefcase.png' },
+  { id: 'butterfly', name: 'Butterfly', asset: '/workspace-icons/workspace-butterfly.png' },
+]
+
+export function getWorkspaceIconAsset(iconPreset: string | null | undefined): string | null {
+  if (!iconPreset) return null
+  return WORKSPACE_ICON_PRESETS.find((i) => i.id === iconPreset)?.asset ?? null
+}
+
 export const WORKSPACE_COVER_PRESETS = [
   ...PIXEL_COVERS,
   ...SOLID_COVERS,

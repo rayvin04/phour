@@ -6,6 +6,7 @@ import {
   Cloud,
   Copy,
   ExternalLink,
+  FileText,
   FolderOpen,
   GitMerge,
   KeyRound,
@@ -43,7 +44,7 @@ interface SettingsViewProps {
   onRenameProfile: (id: string, name: string) => Promise<void>
   onRemoveProfile: (id: string) => Promise<void>
   onUpdateSettings: (next: AppSettings) => Promise<void>
-  onToggleWidget: (kind: 'todo' | 'habits') => void
+  onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
   onNewSticky: () => void
   onOpenCoverForProfile: (profile: Profile) => void
 }
@@ -575,30 +576,56 @@ export function SettingsView({
               Copies your active workspace&apos;s notes, stickies, <code className="mono">phour.db</code>, and custom cover into one timestamped ZIP archive.
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={busyBackup}
-            onClick={async () => {
-              const dest = await phourApi.pickFolderDialog()
-              if (!dest) return
-              setBusyBackup(true)
-              setBackupMessage(null)
-              setBackupPath(null)
-              try {
-                const out = await phourApi.exportWorkspaceBackupZip(dest)
-                setBackupPath(out)
-                setBackupMessage('Backup saved cleanly.')
-              } catch (err) {
-                setBackupMessage(err instanceof Error ? err.message : String(err))
-              } finally {
-                setBusyBackup(false)
-              }
-            }}
-          >
-            <Archive size={13} />
-            <span>{busyBackup ? 'Exporting...' : 'Export Backup (.zip)'}</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busyBackup}
+              onClick={async () => {
+                const dest = await phourApi.pickFolderDialog()
+                if (!dest) return
+                setBusyBackup(true)
+                setBackupMessage(null)
+                setBackupPath(null)
+                try {
+                  const out = await phourApi.exportWorkspaceMarkdown(dest)
+                  setBackupPath(out)
+                  setBackupMessage('Markdown snapshot exported cleanly.')
+                } catch (err) {
+                  setBackupMessage(err instanceof Error ? err.message : String(err))
+                } finally {
+                  setBusyBackup(false)
+                }
+              }}
+            >
+              <FileText size={13} />
+              <span>Export Summary (.md)</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busyBackup}
+              onClick={async () => {
+                const dest = await phourApi.pickFolderDialog()
+                if (!dest) return
+                setBusyBackup(true)
+                setBackupMessage(null)
+                setBackupPath(null)
+                try {
+                  const out = await phourApi.exportWorkspaceBackupZip(dest)
+                  setBackupPath(out)
+                  setBackupMessage('Backup saved cleanly.')
+                } catch (err) {
+                  setBackupMessage(err instanceof Error ? err.message : String(err))
+                } finally {
+                  setBusyBackup(false)
+                }
+              }}
+            >
+              <Archive size={13} />
+              <span>{busyBackup ? 'Exporting...' : 'Export Backup (.zip)'}</span>
+            </button>
+          </div>
         </div>
 
         {backupMessage && (

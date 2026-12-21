@@ -251,6 +251,39 @@ fn restore_trashed_note(
 }
 
 #[tauri::command]
+fn update_profile_icon(
+    app: AppHandle,
+    state: State<AppState>,
+    profile_id: String,
+    icon_preset: Option<String>,
+) -> Result<ProfilesState, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    let next = storage::update_profile_icon(&mut guard, &profile_id, icon_preset)?;
+    drop(guard);
+    widgets::broadcast_data_change(&app, "profile");
+    Ok(next)
+}
+
+#[tauri::command]
+fn export_workspace_markdown(
+    state: State<AppState>,
+    dest_dir: String,
+) -> Result<String, String> {
+    let profile = {
+        let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
+        storage::get_active_profile(&guard)?
+    };
+    let vault = std::path::PathBuf::from(&profile.vault_path);
+    let conn = storage::open_profile_db(&vault)?;
+    storage::export_workspace_markdown(
+        &conn,
+        &vault,
+        &profile.name,
+        std::path::Path::new(&dest_dir),
+    )
+}
+
+#[tauri::command]
 fn export_workspace_backup_zip(
     state: State<AppState>,
     dest_dir: String,
@@ -821,11 +854,12 @@ pub fn run() {
             let sticky_item = MenuItem::with_id(app, "new_sticky", "New Sticky Note (Ctrl+Alt+N)", true, None::<&str>)?;
             let todo_item = MenuItem::with_id(app, "toggle_todo", "Toggle Today Widget", true, None::<&str>)?;
             let habits_item = MenuItem::with_id(app, "toggle_habits", "Toggle Habits Widget", true, None::<&str>)?;
+            let focus_item = MenuItem::with_id(app, "toggle_focus", "Toggle Focus Timer Widget", true, None::<&str>)?;
             let close_all_item = MenuItem::with_id(app, "close_floating", "Close All Stickies & Widgets", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Phour", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &sticky_item, &todo_item, &habits_item, &close_all_item, &quit_item],
+                &[&show_item, &sticky_item, &todo_item, &habits_item, &focus_item, &close_all_item, &quit_item],
             )?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -847,6 +881,9 @@ pub fn run() {
                     }
                     "toggle_habits" => {
                         let _ = widgets::toggle_desktop_widget(app, "habits");
+                    }
+                    "toggle_focus" => {
+                        let _ = widgets::toggle_desktop_widget(app, "focus");
                     }
                     "close_floating" => {
                         let _ = widgets::close_all_floating_windows(app);
@@ -932,6 +969,7 @@ pub fn run() {
             rename_profile,
             remove_profile,
             update_profile_cover,
+            update_profile_icon,
             list_canvas_cards,
             create_canvas_card,
             update_canvas_card,
@@ -940,6 +978,7 @@ pub fn run() {
             list_trashed_notes,
             restore_trashed_note,
             export_workspace_backup_zip,
+            export_workspace_markdown,
             close_current_window,
             get_app_settings,
             update_app_settings,

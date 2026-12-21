@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.1.0] — Focus Mini-Timer Widget, Workspace Icons & Markdown Export
+- **Floating Focus Mini-Timer Widget:** Compact always-on-top Windows desktop focus timer (`270 × 210`) with cyan pixel countdown, `15m / 25m / 45m` presets, Pin toggle, Tray shortcut, and automatic SQLite session logging.
+- **22 Workspace Icons (matching `phour-web`):** Pick an icon for any local workspace right inside the Cover/Appearance modal; displays in the Sidebar workspace switcher and across every view's `WorkspaceHero` banner.
+- **1-Click Export Summary (`.md`):** Export all tasks, habits, focus totals, and notes in the active workspace into a single clean Markdown file.
+
 ## [1.0.0] — Public Release
 - **Live Browser Visual & Functional QA:** Verified all 8 views (`Home`, `Tasks`, `Habits`, `Focus`, `Notes`, `Canvas`, `Files`, `Settings`), Workspace Cover modal, Light/Dark themes, and `Ctrl+K` Command Palette with **0 console errors**.
 - **Button Layout Polish:** Prevented 2-line label wrapping on action buttons next to inputs (`white-space: nowrap; flex-shrink: 0;`).

@@ -1,16 +1,18 @@
-import { Check, Image as ImageIcon, Palette, RotateCcw, Sparkles, Upload, X } from 'lucide-react'
+import { Check, Image as ImageIcon, Palette, RotateCcw, Smile, Sparkles, Upload, X } from 'lucide-react'
 import { m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import {
   getProfileCoverStyle,
+  getWorkspaceIconAsset,
   GRADIENT_COVERS,
   PIXEL_COVERS,
   SOLID_COVERS,
+  WORKSPACE_ICON_PRESETS,
 } from '@/lib/covers'
 import { phourApi } from '@/lib/phour-bridge'
 import type { Profile } from '@/types/phour'
 
-type CoverTab = 'pixel' | 'gradient' | 'solid' | 'image'
+type CoverTab = 'pixel' | 'gradient' | 'solid' | 'image' | 'icon'
 
 interface WorkspaceCoverModalProps {
   open: boolean
@@ -67,6 +69,20 @@ export function WorkspaceCoverModal({
   if (!open || !profile) return null
 
   const { style: previewStyle, hasCustomBg } = getProfileCoverStyle(profile, customDataUrl)
+  const previewIconAsset = getWorkspaceIconAsset(profile.iconPreset)
+
+  const applyIcon = async (iconPreset: string | null) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await phourApi.updateProfileIcon(profile.id, iconPreset)
+      await onUpdated()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const applyPreset = async (presetId: string) => {
     setBusy(true)
@@ -202,11 +218,29 @@ export function WorkspaceCoverModal({
           className={`hero-banner ${hasCustomBg ? 'has-cover' : ''}`}
           style={{ minHeight: 92, padding: '18px 20px', ...previewStyle }}
         >
-          <div style={{ position: 'relative', zIndex: 1 }}>
-            <div className="pixel-heading" style={{ fontSize: 14 }}>
-              Good morning
+          <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
+            {previewIconAsset && (
+              <img
+                src={previewIconAsset}
+                alt=""
+                width={32}
+                height={32}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  padding: 4,
+                  background: hasCustomBg ? 'rgba(15, 20, 30, 0.45)' : 'var(--bg-surface)',
+                  border: hasCustomBg ? '1px solid rgba(255, 255, 255, 0.24)' : '1px solid var(--border-subtle)',
+                }}
+              />
+            )}
+            <div>
+              <div className="pixel-heading" style={{ fontSize: 14 }}>
+                Good morning
+              </div>
+              <div className="banner-sub">{profile.name} · offline local vault</div>
             </div>
-            <div className="banner-sub">{profile.name} · offline local vault</div>
           </div>
         </div>
 
@@ -223,10 +257,11 @@ export function WorkspaceCoverModal({
         >
           {(
             [
-              { id: 'pixel', label: 'Pixel Scenes', icon: Sparkles },
+              { id: 'pixel', label: 'Scenes', icon: Sparkles },
               { id: 'gradient', label: 'Gradients', icon: Palette },
               { id: 'solid', label: 'Colors', icon: Palette },
-              { id: 'image', label: 'Custom Image', icon: ImageIcon },
+              { id: 'image', label: 'Image', icon: ImageIcon },
+              { id: 'icon', label: 'Icon', icon: Smile },
             ] as const
           ).map((item) => {
             const Icon = item.icon
@@ -477,6 +512,52 @@ export function WorkspaceCoverModal({
             {profile.coverImagePath && (
               <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                 {profile.coverImagePath}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Workspace Icon Picker */}
+        {tab === 'icon' && (
+          <div className="stack" style={{ gap: 10 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+                gap: 8,
+              }}
+            >
+              {WORKSPACE_ICON_PRESETS.map((ic) => {
+                const selected = profile.iconPreset === ic.id
+                return (
+                  <button
+                    key={ic.id}
+                    type="button"
+                    disabled={busy}
+                    title={ic.name}
+                    aria-label={`Set workspace icon ${ic.name}`}
+                    onClick={() => void applyIcon(ic.id)}
+                    style={{
+                      height: 52,
+                      borderRadius: 10,
+                      border: selected ? '2px solid var(--accent)' : '1px solid var(--border-subtle)',
+                      background: selected ? 'var(--accent-soft)' : 'var(--bg-input)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <img src={ic.asset} alt={ic.name} width={26} height={26} style={{ width: 26, height: 26, objectFit: 'contain' }} />
+                  </button>
+                )
+              })}
+            </div>
+            {profile.iconPreset && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void applyIcon(null)}>
+                  Remove icon
+                </button>
               </div>
             )}
           </div>

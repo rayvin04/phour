@@ -6,6 +6,7 @@ export interface Profile {
   coverPreset?: string | null
   coverColor?: string | null
   coverImagePath?: string | null
+  iconPreset?: string | null
   createdAt: string
 }
 

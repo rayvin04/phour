@@ -26,7 +26,7 @@ interface CommandPaletteProps {
   onNavigate: (section: NavSection) => void
   onNewNote: () => void
   onNewSticky: () => void
-  onToggleWidget: (kind: 'todo' | 'habits') => void
+  onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
   onOpenCoverModal: () => void
   onOpenShortcuts: () => void
 }
@@ -82,6 +82,7 @@ export function CommandPalette({
       { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
       { id: 'act-todo', label: 'Toggle Today Widget', group: 'Desktop', icon: LayoutGrid, action: () => onToggleWidget('todo') },
       { id: 'act-habits', label: 'Toggle Habits Widget', group: 'Desktop', icon: Repeat, action: () => onToggleWidget('habits') },
+      { id: 'act-focus-widget', label: 'Toggle Focus Mini-Timer Widget', group: 'Desktop', icon: Clock, action: () => onToggleWidget('focus') },
     ]
     const noteItems: PaletteItem[] = notes.slice(0, 8).map((n) => ({
       id: `note-${n.id}`,
