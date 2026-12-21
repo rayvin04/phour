@@ -202,6 +202,13 @@ export interface SyncExecutionResult {
   pulled: number
 }
 
+export interface TrashedNote {
+  fileName: string
+  filePath: string
+  size: number
+  modifiedAt?: string | null
+}
+
 export interface CanvasCard {
   id: string
   title: string

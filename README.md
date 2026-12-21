@@ -36,10 +36,11 @@ Tasks, habits, focus sessions, plain-file notes (`.md` / `.txt` / `.docx`), loca
 
 | Platform | Status | Download |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | **Available (Early Preview)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
-| **macOS (Apple Silicon / Intel)** | Planned (**v1.5**) | Coming after Windows v1 stabilizes |
+| **Windows 10 / 11 (64-bit)** | **Available (`v0.5.0`)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
+| **macOS (Apple Silicon / Intel)** | **CI Ready (`v0.5.0`)** | Automated `.dmg` matrix workflow included |
 | **Android & iOS** | Planned (**v2.0**) | Companion mobile app sharing the same sync protocol |
 
+> **No developer tools required:** End users downloading `.exe` / `.msi` / `.dmg` do **not** need VS Code, Visual Studio Build Tools, Rust, or Node — just double-click and install.
 > **Windows SmartScreen note:** Early open-source preview installers aren't code-signed yet. If Windows shows *"Windows protected your PC"*, click **More info → Run anyway** (or build directly from source below).
 
 ---
@@ -63,8 +64,12 @@ Most productivity apps lock your notes and tasks behind cloud accounts, subscrip
 | **Tasks** | Fast local Board & List views with priorities, due dates, instant search, and zero network latency. |
 | **Habits** | Daily & weekly habit tracking with live pixel streak counters and zero streak guilt. |
 | **Focus** | Signature cyan pixel **Runway** countdown timer (`Press Start 2P`) with duration scrubber and local session history. |
-| **Notes** | Native live editor for local `.md` & `.txt` files, built-in Rust `.docx` reader (with 1-click *Import as `.md`* & *Open in Word*), and instant pop-out to Sticky Notes. |
+| **Notes** | Native live editor for local `.md` & `.txt` files, built-in Rust `.docx` reader (with 1-click *Import as `.md`* & *Open in Word*), safe Trash recovery, and instant pop-out to Sticky Notes. |
+| **Canvas** | Offline infinite dot-grid spatial canvas with draggable colored cards, pan/zoom, and instant SQLite persistence. |
+| **Custom Covers** | Personalize each workspace with 8 pixel-art scenes, 14 gradients, solid/hex colors, or your own PC image (safely copied into `.phour/cover.*`). |
 | **Files** | Mount and pin real folders from your computer as a clean project workspace GUI — never uploaded to the cloud. |
+| **Local AI / MCP Server** | Built-in `phour-mcp` stdio JSON-RPC server bundled in the installer so Claude Desktop, Cursor, or Antigravity can read/create local tasks, habits, and notes offline. |
+| **Backup & Safety** | 1-click timestamped `.zip` workspace backup + safe `.phour/trash/` restore. Removing a workspace or uninstalling Phour **never** deletes your PC files. |
 | **Local Profiles** | Create unlimited independent offline profiles (`Personal`, `Work`, `School`) with zero cloud or Google sign-in required. |
 
 ---
@@ -91,8 +96,20 @@ Documents/Phour/
     ├── notes/                 # Plain .md & .txt files (editable in Phour, VS Code, or Notepad)
     ├── stickies/              # Backing files for floating sticky notes
     └── .phour/
-        └── phour.db           # Embedded local SQLite database (Tasks, Habits, Focus, metadata)
+        ├── phour.db           # Embedded local SQLite database (Tasks, Habits, Focus, Canvas)
+        ├── cover.<ext>        # Safely copied custom workspace cover image (optional)
+        └── trash/             # Recoverable deleted Vault notes
 ```
+
+---
+
+## 🤖 Local AI / MCP Server (`phour-mcp`)
+
+Phour Desktop bundles **`phour-mcp.exe`** (stdio JSON-RPC 2.0 MCP server) so AI tools like **Claude Desktop**, **Cursor**, or **Antigravity** can work with your offline workspaces — zero cloud required:
+
+1. Open **Settings → Local AI / MCP Server**.
+2. Click **Copy MCP Config JSON** and paste it into your MCP client config.
+3. Available tools: `phour_list_workspaces`, `phour_list_tasks`, `phour_create_task`, `phour_toggle_task`, `phour_list_habits`, `phour_search_notes`, `phour_create_note`.
 
 ---
 
@@ -149,9 +166,11 @@ pnpm tauri:build
 
 ## 🗺️ Roadmap
 
-- [x] **v0.1 (Windows Preview):** Frameless Windows 11 shell, local multi-profile SQLite + `.md`/`.txt` Vault, Home, Tasks, Habits, Focus, pure-Rust `.docx` reader, local PC folder explorer, Floating Sticky Notes, Today & Habits Widgets, System Tray & automated Windows Releases
-- [ ] **v0.2 (Cloud Bridge):** Full `phour-web` `/connect-desktop` + diff-preview Smart Merge sync endpoints
-- [ ] **v1.5:** Built-in **Phour Local MCP Server** (for Claude, Cursor & AI agents), Spatial Canvas & **macOS `.dmg`** build
+- [x] **v0.1 (Windows Preview):** Frameless Windows 11 shell, local multi-profile SQLite + `.md`/`.txt` Vault, Home, Tasks, Habits, Focus, pure-Rust `.docx` reader, local PC folder explorer, Floating Sticky Notes, Today & Habits Widgets & System Tray
+- [x] **v0.2 (Cloud Bridge & Reliability):** `phour-web` `/connect-desktop` + diff-preview Smart Merge sync, workspace rename/remove, safe Trash & hardened multi-window stickies
+- [x] **v0.3 (Covers & Spatial Canvas):** Custom workspace covers (pixel scenes, gradients, solid/hex, local images), offline Spatial Canvas, and local Weekly Insights
+- [x] **v0.4 (Local MCP & Craft Pass):** Built-in `phour-mcp` stdio server, universal `Ctrl+K` search, `AGENTS.md`, Apple-Design spring polish & accessible `AlertDialog`
+- [x] **v0.5 (Public Release Polish):** Vault Trash Restore, 1-click local `.zip` backup, bundled `phour-mcp.exe` in installers & Windows + macOS `.dmg` release matrix
 - [ ] **v2.0:** Local-first **Mobile companion app** (Android / iOS)
 
 ---

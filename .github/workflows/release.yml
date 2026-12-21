@@ -1,4 +1,4 @@
-name: Release Windows Desktop App
+name: Release Phour Desktop (Windows & macOS)
 
 on:
   push:
@@ -10,8 +10,14 @@ permissions:
   contents: write
 
 jobs:
-  publish-tauri-windows:
-    runs-on: windows-latest
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: macos-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,29 +43,27 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Build Windows installer (.exe & .msi) and publish GitHub Release
+      - name: Build local Phour MCP Server binary
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release --bin phour-mcp
+
+      - name: Build installer and publish GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: 'Phour ${{ github.ref_name }} (Windows)'
+          releaseName: 'Phour ${{ github.ref_name }}'
           releaseBody: |
-            ## Phour Desktop — Windows (x64)
+            ## Phour Desktop ${{ github.ref_name }} (Windows & macOS)
 
-            > **Platform availability:** This release is for **Windows 10 / 11 (64-bit)**.
-            > macOS (`.dmg`) is planned for **v1.5**, and Android / iOS for **v2.0**.
+            - **Windows 10 / 11 (x64):** Download **`Phour_*_x64-setup.exe`** (recommended) or **`Phour_*_x64_en-US.msi`**. *(No Visual Studio, Rust, or Node needed — double-click and install.)*
+            - **macOS (Apple Silicon / Intel):** Download **`Phour_*.dmg`**.
 
-            ### How to install on Windows
-            1. Download **`Phour_*_x64-setup.exe`** (recommended) or **`Phour_*_x64_en-US.msi`** from **Assets** below.
-            2. Run the installer *(if Windows SmartScreen appears because the preview build is unsigned, click **More info → Run anyway**)*.
-            3. Launch **Phour** — everything runs 100% locally on your PC with zero account required.
-
-            ### Included in this build
-            - Offline multi-profile local vault (`.md` & `.txt` notes + embedded SQLite `phour.db`)
-            - Home, Tasks (Board & List), Habits, and Focus Runway timer
-            - Pure-Rust `.docx` Word document reader + 1-click *Import as `.md`*
-            - Local PC folder explorer (`Files`)
-            - Floating Windows Sticky Notes (`Ctrl+Alt+N`), Today Widget, Habits Widget & System Tray
+            ### Highlights in v0.5.0
+            - **Custom Workspace Covers** — 8 pixel-art scenes, 14 gradients, solid/hex colors, and safe copied PC images
+            - **Offline Spatial Canvas** — infinite dot-grid board with draggable colored cards saved in local SQLite
+            - **Built-in Local Phour MCP Server (`phour-mcp`)** — bundled right inside the installer for Claude Desktop, Cursor, and Antigravity
+            - **Vault Trash Restore & 1-Click ZIP Backup** — recover deleted notes from `.phour/trash/` or export your entire workspace cleanly
+            - **Universal `Ctrl+K` Search**, Apple-Design spring polish, accessible `AlertDialog`, and floating Sticky Notes / Widgets
           releaseDraft: false
           prerelease: true

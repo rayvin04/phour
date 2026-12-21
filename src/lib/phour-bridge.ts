@@ -23,6 +23,7 @@ import type {
   SyncExecutionResult,
   SyncLink,
   Task,
+  TrashedNote,
   UpdateTaskInput,
 } from '@/types/phour'
 import { todayIso } from '@/lib/theme'
@@ -763,6 +764,20 @@ export const phourApi = {
     const db = readPreviewDb()
     db.canvasCards = (db.canvasCards ?? []).filter((c) => c.id !== id)
     writePreviewDb(db)
+  },
+
+  // Vault Trash Restore & 1-Click Local ZIP Backup
+  async listTrashedNotes(): Promise<TrashedNote[]> {
+    if (isTauriRuntime()) return invoke('list_trashed_notes')
+    return []
+  },
+  async restoreTrashedNote(fileName: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('restore_trashed_note', { fileName })
+    throw new Error('Restoring Vault trash files requires the native desktop app.')
+  },
+  async exportWorkspaceBackupZip(destDir: string): Promise<string> {
+    if (isTauriRuntime()) return invoke('export_workspace_backup_zip', { destDir })
+    throw new Error('Exporting ZIP backups requires the native desktop app.')
   },
 
   // Cloud Sync

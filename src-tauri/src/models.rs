@@ -321,6 +321,15 @@ pub struct UpdateCanvasCardInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TrashedNote {
+    pub file_name: String,
+    pub file_path: String,
+    pub size: u64,
+    pub modified_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncConflict {
     pub entity_type: String,
     pub local_id: String,

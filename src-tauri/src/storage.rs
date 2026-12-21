@@ -1,8 +1,8 @@
 use crate::models::{
     AppSettings, CanvasCard, CreateCanvasCardInput, CreateFocusSessionInput, CreateHabitInput,
     CreateNoteInput, CreateTaskInput, FocusSession, Habit, MountedFolder, NoteItem, OpenedFile,
-    Profile, ProfilesState, StickyWindowState, Subtask, SyncLink, Task, UpdateCanvasCardInput,
-    UpdateNoteInput, UpdateTaskInput,
+    Profile, ProfilesState, StickyWindowState, Subtask, SyncLink, Task, TrashedNote,
+    UpdateCanvasCardInput, UpdateNoteInput, UpdateTaskInput,
 };
 use chrono::{NaiveDate, Utc};
 use directories::UserDirs;
@@ -1878,6 +1878,180 @@ pub fn delete_canvas_card(conn: &Connection, id: &str) -> Result<(), String> {
     conn.execute("DELETE FROM canvas_cards WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Vault Trash Restore & 1-Click Local ZIP Backup
+// ---------------------------------------------------------------------------
+
+pub fn list_trashed_notes(vault_path: &Path) -> Result<Vec<TrashedNote>, String> {
+    let trash_dir = vault_path.join(".phour").join("trash");
+    if !trash_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut items = Vec::new();
+    let entries = fs::read_dir(&trash_dir).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "md" | "txt") {
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let meta = fs::metadata(&path).ok();
+        let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+        let modified_at = meta
+            .and_then(|m| m.modified().ok())
+            .map(|t| chrono::DateTime::<Utc>::from(t).to_rfc3339());
+        items.push(TrashedNote {
+            file_name,
+            file_path: path.to_string_lossy().to_string(),
+            size,
+            modified_at,
+        });
+    }
+    items.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
+    Ok(items)
+}
+
+pub fn restore_trashed_note(
+    conn: &Connection,
+    vault_path: &Path,
+    file_name: &str,
+) -> Result<NoteItem, String> {
+    let clean = file_name.trim();
+    if clean.is_empty()
+        || clean.contains("..")
+        || clean.contains('/')
+        || clean.contains('\\')
+    {
+        return Err("Invalid trash file name.".to_string());
+    }
+    let trash_path = vault_path.join(".phour").join("trash").join(clean);
+    if !trash_path.exists() {
+        return Err("Trashed note not found.".to_string());
+    }
+    let content = fs::read_to_string(&trash_path)
+        .map_err(|e| format!("Failed reading trashed note: {}", e))?;
+    let stem = Path::new(clean)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Restored note")
+        .to_string();
+    let ext = Path::new(clean)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| e == "md" || e == "txt")
+        .unwrap_or_else(|| "md".to_string());
+
+    let restored = create_note(
+        conn,
+        vault_path,
+        CreateNoteInput {
+            title: stem,
+            content: Some(content),
+            extension: Some(ext),
+            color: Some("default".to_string()),
+            folder: Some(String::new()),
+            pinned: Some(false),
+            is_sticky: Some(false),
+        },
+    )?;
+
+    let _ = fs::remove_file(&trash_path);
+    Ok(restored)
+}
+
+fn add_dir_to_zip<W: std::io::Write + std::io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    base_dir: &Path,
+    current_dir: &Path,
+    prefix: &str,
+    options: zip::write::SimpleFileOptions,
+) -> Result<(), String> {
+    if !current_dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(current_dir).map_err(|e| e.to_string())?.flatten() {
+        let path = entry.path();
+        let rel = path
+            .strip_prefix(base_dir)
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let zip_name = if prefix.is_empty() {
+            rel
+        } else {
+            format!("{}/{}", prefix, rel)
+        };
+        if path.is_dir() {
+            add_dir_to_zip(zip, base_dir, &path, prefix, options)?;
+        } else if path.is_file() {
+            if let Ok(bytes) = fs::read(&path) {
+                zip.start_file(zip_name, options)
+                    .map_err(|e| e.to_string())?;
+                std::io::Write::write_all(zip, &bytes).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn export_workspace_backup_zip(
+    vault_path: &Path,
+    workspace_name: &str,
+    dest_dir: &Path,
+) -> Result<String, String> {
+    if !dest_dir.exists() {
+        fs::create_dir_all(dest_dir)
+            .map_err(|e| format!("Failed creating destination folder: {}", e))?;
+    }
+    let safe_ws = sanitize_filename(workspace_name).replace(' ', "-");
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+    let zip_path = dest_dir.join(format!("Phour-{}-backup-{}.zip", safe_ws, stamp));
+    let file = fs::File::create(&zip_path)
+        .map_err(|e| format!("Failed creating backup zip file: {}", e))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    add_dir_to_zip(&mut zip, &vault_path.join("notes"), &vault_path.join("notes"), "notes", options)?;
+    add_dir_to_zip(&mut zip, &vault_path.join("stickies"), &vault_path.join("stickies"), "stickies", options)?;
+
+    let db_path = vault_path.join(".phour").join("phour.db");
+    if db_path.exists() {
+        if let Ok(bytes) = fs::read(&db_path) {
+            zip.start_file(".phour/phour.db", options)
+                .map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut zip, &bytes).map_err(|e| e.to_string())?;
+        }
+    }
+
+    for ext in ["png", "jpg", "jpeg", "webp", "gif"] {
+        let cover = vault_path.join(".phour").join(format!("cover.{}", ext));
+        if cover.exists() {
+            if let Ok(bytes) = fs::read(&cover) {
+                zip.start_file(format!(".phour/cover.{}", ext), options)
+                    .map_err(|e| e.to_string())?;
+                std::io::Write::write_all(&mut zip, &bytes).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(zip_path.to_string_lossy().to_string())
 }
 
 fn sanitize_filename(name: &str) -> String {

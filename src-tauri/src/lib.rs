@@ -10,7 +10,8 @@ use models::{
     AppSettings, CanvasCard, CreateCanvasCardInput, CreateFocusSessionInput, CreateHabitInput,
     CreateNoteInput, CreateTaskInput, DocxDocument, FocusSession, FsEntry, Habit, MountedFolder,
     NoteItem, OpenedFile, Profile, ProfilesState, RemoteWorkspace, StickyWindowState, Subtask,
-    SyncDiffSummary, SyncLink, Task, UpdateCanvasCardInput, UpdateNoteInput, UpdateTaskInput,
+    SyncDiffSummary, SyncLink, Task, TrashedNote, UpdateCanvasCardInput, UpdateNoteInput,
+    UpdateTaskInput,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -203,7 +204,15 @@ fn get_mcp_server_info() -> Result<serde_json::Value, String> {
     } else {
         "phour-mcp"
     };
-    let candidate = exe_dir.join(mcp_name);
+    let direct = exe_dir.join(mcp_name);
+    let in_resources = exe_dir.join("resources").join(mcp_name);
+    let candidate = if direct.exists() {
+        direct
+    } else if in_resources.exists() {
+        in_resources
+    } else {
+        direct
+    };
     let exists = candidate.exists();
     let binary_path = candidate.to_string_lossy().to_string();
     let config_obj = serde_json::json!({
@@ -220,6 +229,41 @@ fn get_mcp_server_info() -> Result<serde_json::Value, String> {
         "exists": exists,
         "configJson": config_json
     }))
+}
+
+#[tauri::command]
+fn list_trashed_notes(state: State<AppState>) -> Result<Vec<TrashedNote>, String> {
+    let vault = active_vault_path(&state)?;
+    storage::list_trashed_notes(&vault)
+}
+
+#[tauri::command]
+fn restore_trashed_note(
+    app: AppHandle,
+    state: State<AppState>,
+    file_name: String,
+) -> Result<NoteItem, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let note = storage::restore_trashed_note(&conn, &vault, &file_name)?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
+#[tauri::command]
+fn export_workspace_backup_zip(
+    state: State<AppState>,
+    dest_dir: String,
+) -> Result<String, String> {
+    let profile = {
+        let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
+        storage::get_active_profile(&guard)?
+    };
+    storage::export_workspace_backup_zip(
+        std::path::Path::new(&profile.vault_path),
+        &profile.name,
+        std::path::Path::new(&dest_dir),
+    )
 }
 
 #[tauri::command]
@@ -893,6 +937,9 @@ pub fn run() {
             update_canvas_card,
             delete_canvas_card,
             get_mcp_server_info,
+            list_trashed_notes,
+            restore_trashed_note,
+            export_workspace_backup_zip,
             close_current_window,
             get_app_settings,
             update_app_settings,

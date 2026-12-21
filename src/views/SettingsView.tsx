@@ -1,4 +1,5 @@
 import {
+  Archive,
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
@@ -12,8 +13,10 @@ import {
   Palette,
   Plus,
   RefreshCw,
+  RotateCcw,
   StickyNote,
   Terminal,
+  Trash2,
   Unlink,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -26,6 +29,7 @@ import type {
   RemoteWorkspace,
   SyncDiffSummary,
   SyncLink,
+  TrashedNote,
 } from '@/types/phour'
 
 interface SettingsViewProps {
@@ -68,10 +72,23 @@ export function SettingsView({
   const [pendingRemoveProfile, setPendingRemoveProfile] = useState<Profile | null>(null)
   const [mcpInfo, setMcpInfo] = useState<{ binaryPath: string; exists: boolean; configJson: string } | null>(null)
   const [mcpCopied, setMcpCopied] = useState(false)
+  const [trashedNotes, setTrashedNotes] = useState<TrashedNote[]>([])
+  const [backupPath, setBackupPath] = useState<string | null>(null)
+  const [backupMessage, setBackupMessage] = useState<string | null>(null)
+  const [busyBackup, setBusyBackup] = useState(false)
+
+  const refreshTrash = async () => {
+    const list = await phourApi.listTrashedNotes().catch(() => [])
+    setTrashedNotes(list)
+  }
 
   useEffect(() => {
     void phourApi.getMcpServerInfo().then(setMcpInfo).catch(() => setMcpInfo(null))
   }, [])
+
+  useEffect(() => {
+    void refreshTrash()
+  }, [activeProfile?.id])
 
   const refreshSync = async () => {
     const [hasTok, link] = await Promise.all([
@@ -526,7 +543,132 @@ export function SettingsView({
         )}
       </section>
 
-      {/* 4. Local AI / MCP Server */}
+      {/* 4. Local Data, Backup & Trash */}
+      <section className="card stack" style={{ gap: 14 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <Archive size={15} style={{ color: 'var(--emerald)' }} />
+            <span>Local Data, Backup &amp; Trash</span>
+          </h2>
+          <span className="pill">100% offline · safe on this PC</span>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+            padding: '12px 14px',
+            borderRadius: 11,
+            background: 'var(--bg-app)',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Export Workspace Backup (.zip)</div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2, textWrap: 'pretty' }}>
+              Copies your active workspace&apos;s notes, stickies, <code className="mono">phour.db</code>, and custom cover into one timestamped ZIP archive.
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busyBackup}
+            onClick={async () => {
+              const dest = await phourApi.pickFolderDialog()
+              if (!dest) return
+              setBusyBackup(true)
+              setBackupMessage(null)
+              setBackupPath(null)
+              try {
+                const out = await phourApi.exportWorkspaceBackupZip(dest)
+                setBackupPath(out)
+                setBackupMessage('Backup saved cleanly.')
+              } catch (err) {
+                setBackupMessage(err instanceof Error ? err.message : String(err))
+              } finally {
+                setBusyBackup(false)
+              }
+            }}
+          >
+            <Archive size={13} />
+            <span>{busyBackup ? 'Exporting...' : 'Export Backup (.zip)'}</span>
+          </button>
+        </div>
+
+        {backupMessage && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', fontSize: 12, color: backupPath ? 'var(--emerald)' : 'var(--rose)' }}>
+            <span>
+              {backupMessage}
+              {backupPath && (
+                <span className="mono" style={{ color: 'var(--text-secondary)', marginLeft: 6 }}>
+                  {backupPath}
+                </span>
+              )}
+            </span>
+            {backupPath && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const dir = backupPath.replace(/[\\/][^\\/]+$/, '')
+                  void phourApi.openInOs(dir)
+                }}
+              >
+                <FolderOpen size={13} />
+                <span>Open Folder</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Trash2 size={13} style={{ color: 'var(--text-muted)' }} />
+              <span>Recently Deleted Vault Notes ({trashedNotes.length})</span>
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => void refreshTrash()}>
+              <RefreshCw size={12} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          {trashedNotes.length === 0 ? (
+            <div className="empty-state" style={{ padding: '16px 14px' }}>
+              Trash is empty — deleted Vault notes appear here safely.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {trashedNotes.map((item) => (
+                <div key={item.filePath} className="row-item">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="row-title">{item.fileName}</div>
+                    <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                      {(item.size / 1024).toFixed(1)} KB
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      await phourApi.restoreTrashedNote(item.fileName)
+                      await refreshTrash()
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    <span>Restore</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 5. Local AI / MCP Server */}
       <section className="card stack" style={{ gap: 12 }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
