@@ -1,7 +1,9 @@
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  Check,
   Cloud,
+  Copy,
   ExternalLink,
   FolderOpen,
   GitMerge,
@@ -11,9 +13,11 @@ import {
   Plus,
   RefreshCw,
   StickyNote,
+  Terminal,
   Unlink,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { phourApi } from '@/lib/phour-bridge'
 import { ACCENT_PRESETS } from '@/lib/theme'
 import type {
@@ -61,6 +65,13 @@ export function SettingsView({
   const [diffSummary, setDiffSummary] = useState<SyncDiffSummary | null>(null)
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
   const [busySync, setBusySync] = useState(false)
+  const [pendingRemoveProfile, setPendingRemoveProfile] = useState<Profile | null>(null)
+  const [mcpInfo, setMcpInfo] = useState<{ binaryPath: string; exists: boolean; configJson: string } | null>(null)
+  const [mcpCopied, setMcpCopied] = useState(false)
+
+  useEffect(() => {
+    void phourApi.getMcpServerInfo().then(setMcpInfo).catch(() => setMcpInfo(null))
+  }, [])
 
   const refreshSync = async () => {
     const [hasTok, link] = await Promise.all([
@@ -246,7 +257,7 @@ export function SettingsView({
                     type="button"
                     className="btn btn-sm btn-danger"
                     title="Removes workspace from Phour only — never deletes files on your PC"
-                    onClick={() => void onRemoveProfile(p.id)}
+                    onClick={() => setPendingRemoveProfile(p)}
                   >
                     Remove
                   </button>
@@ -515,7 +526,73 @@ export function SettingsView({
         )}
       </section>
 
-      {/* 4. Appearance */}
+      {/* 4. Local AI / MCP Server */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <Terminal size={15} style={{ color: 'var(--orchid)' }} />
+            <span>Local AI / MCP Server</span>
+          </h2>
+          <span className="pill">{mcpInfo?.exists ? 'Ready (stdio)' : 'Build phour-mcp.exe'}</span>
+        </div>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5, textWrap: 'pretty' }}>
+          Let Claude Desktop, Cursor, or Antigravity read and create your local tasks, habits, and Vault notes offline via JSON-RPC stdio. Nothing leaves your PC.
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {[
+            'phour_list_workspaces',
+            'phour_list_tasks',
+            'phour_create_task',
+            'phour_toggle_task',
+            'phour_list_habits',
+            'phour_search_notes',
+            'phour_create_note',
+          ].map((tool) => (
+            <span key={tool} className="pill mono" style={{ fontSize: 10.5 }}>
+              {tool}
+            </span>
+          ))}
+        </div>
+        {mcpInfo && (
+          <>
+            <pre
+              className="mono"
+              style={{
+                margin: 0,
+                padding: '10px 12px',
+                borderRadius: 10,
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: 11.5,
+                overflowX: 'auto',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {mcpInfo.configJson}
+            </pre>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                {mcpInfo.binaryPath}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  void navigator.clipboard.writeText(mcpInfo.configJson).then(() => {
+                    setMcpCopied(true)
+                    window.setTimeout(() => setMcpCopied(false), 1800)
+                  })
+                }}
+              >
+                {mcpCopied ? <Check size={13} /> : <Copy size={13} />}
+                <span>{mcpCopied ? 'Copied!' : 'Copy MCP Config JSON'}</span>
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 5. Appearance */}
       <section className="card stack" style={{ gap: 12 }}>
         <h2 className="card-title">Appearance</h2>
 
@@ -565,6 +642,20 @@ export function SettingsView({
           ))}
         </div>
       </section>
+      <ConfirmDialog
+        open={Boolean(pendingRemoveProfile)}
+        title={`Remove "${pendingRemoveProfile?.name ?? ''}" from Phour?`}
+        description="Your files on disk will never be deleted — this only removes the workspace bookmark from Phour Desktop."
+        confirmLabel="Remove workspace"
+        danger
+        onCancel={() => setPendingRemoveProfile(null)}
+        onConfirm={async () => {
+          if (!pendingRemoveProfile) return
+          const id = pendingRemoveProfile.id
+          setPendingRemoveProfile(null)
+          await onRemoveProfile(id)
+        }}
+      />
     </div>
   )
 }

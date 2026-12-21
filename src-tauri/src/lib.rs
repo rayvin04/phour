@@ -1,7 +1,7 @@
 mod docx_reader;
 mod files_explorer;
-mod models;
-mod storage;
+pub mod models;
+pub mod storage;
 mod sync;
 mod watcher;
 mod widgets;
@@ -190,6 +190,36 @@ fn delete_canvas_card(
     storage::delete_canvas_card(&conn, &id)?;
     widgets::broadcast_data_change(&app, "canvas");
     Ok(())
+}
+
+#[tauri::command]
+fn get_mcp_server_info() -> Result<serde_json::Value, String> {
+    let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe_dir = exe_path
+        .parent()
+        .ok_or_else(|| "Unable to resolve application directory".to_string())?;
+    let mcp_name = if cfg!(windows) {
+        "phour-mcp.exe"
+    } else {
+        "phour-mcp"
+    };
+    let candidate = exe_dir.join(mcp_name);
+    let exists = candidate.exists();
+    let binary_path = candidate.to_string_lossy().to_string();
+    let config_obj = serde_json::json!({
+        "mcpServers": {
+            "phour": {
+                "command": binary_path,
+                "args": []
+            }
+        }
+    });
+    let config_json = serde_json::to_string_pretty(&config_obj).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "binaryPath": binary_path,
+        "exists": exists,
+        "configJson": config_json
+    }))
 }
 
 #[tauri::command]
@@ -862,6 +892,7 @@ pub fn run() {
             create_canvas_card,
             update_canvas_card,
             delete_canvas_card,
+            get_mcp_server_info,
             close_current_window,
             get_app_settings,
             update_app_settings,

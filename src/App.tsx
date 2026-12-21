@@ -452,7 +452,10 @@ function MainDesktopApp({
 
         <CommandPalette
           open={paletteOpen}
+          tasks={tasks}
+          habits={habits}
           notes={notes}
+          canvasCards={canvasCards}
           onClose={() => setPaletteOpen(false)}
           onNavigate={setSection}
           onNewNote={() => {

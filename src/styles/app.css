@@ -945,3 +945,56 @@ code.mono {
   border: 1px dashed var(--border-subtle);
   border-radius: var(--radius-md);
 }
+
+/* Apple-Design & UI-Skills Craft Polish */
+.pixel-heading,
+.card-title {
+  text-wrap: balance;
+}
+
+.banner-sub,
+.empty-state {
+  text-wrap: pretty;
+}
+
+.nav-badge,
+.stat-tile-value,
+.insight-val,
+.pixel-clock {
+  font-variant-numeric: tabular-nums;
+}
+
+.btn {
+  transition: transform 90ms ease-out, background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.nav-item:active {
+  transform: scale(0.985);
+}
+
+.check-btn:active {
+  transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .hero-banner.has-cover .hero-btn,
+  .canvas-card {
+    backdrop-filter: none;
+    background: var(--bg-surface);
+  }
+}

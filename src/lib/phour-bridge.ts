@@ -628,6 +628,26 @@ export const phourApi = {
     if (isTauriRuntime()) await invoke('close_current_window')
     else window.close()
   },
+  async getMcpServerInfo(): Promise<{ binaryPath: string; exists: boolean; configJson: string }> {
+    if (isTauriRuntime()) return invoke('get_mcp_server_info')
+    const samplePath = 'C:\\Program Files\\Phour\\phour-mcp.exe'
+    return {
+      binaryPath: samplePath,
+      exists: false,
+      configJson: JSON.stringify(
+        {
+          mcpServers: {
+            phour: {
+              command: samplePath,
+              args: [],
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    }
+  },
   async renameProfile(profileId: string, name: string, accentId?: string): Promise<ProfilesState> {
     if (isTauriRuntime()) return invoke('rename_profile', { profileId, name, accentId })
     const db = readPreviewDb()

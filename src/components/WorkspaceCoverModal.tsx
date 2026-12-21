@@ -1,4 +1,5 @@
 import { Check, Image as ImageIcon, Palette, RotateCcw, Sparkles, Upload, X } from 'lucide-react'
+import { m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import {
   getProfileCoverStyle,
@@ -53,6 +54,15 @@ export function WorkspaceCoverModal({
       }
     }
   }, [open, profile])
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, onClose])
 
   if (!open || !profile) return null
 
@@ -156,7 +166,10 @@ export function WorkspaceCoverModal({
         padding: 20,
       }}
     >
-      <div
+      <m.div
+        initial={{ opacity: 0, scale: 0.97, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', bounce: 0, duration: 0.22 }}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: 'min(580px, 100%)',
@@ -480,7 +493,7 @@ export function WorkspaceCoverModal({
             Done
           </button>
         </div>
-      </div>
+      </m.div>
     </div>
   )
 }

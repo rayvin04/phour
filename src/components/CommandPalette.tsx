@@ -13,11 +13,14 @@ import {
   StickyNote,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { NavSection, NoteItem } from '@/types/phour'
+import type { CanvasCard, Habit, NavSection, NoteItem, Task } from '@/types/phour'
 
 interface CommandPaletteProps {
   open: boolean
+  tasks: Task[]
+  habits: Habit[]
   notes: NoteItem[]
+  canvasCards: CanvasCard[]
   onClose: () => void
   onNavigate: (section: NavSection) => void
   onNewNote: () => void
@@ -37,7 +40,10 @@ interface PaletteItem {
 
 export function CommandPalette({
   open,
+  tasks,
+  habits,
   notes,
+  canvasCards,
   onClose,
   onNavigate,
   onNewNote,
@@ -81,7 +87,34 @@ export function CommandPalette({
       icon: FileText,
       action: () => onNavigate('notes'),
     }))
-    const all = [...base, ...noteItems]
+    const taskItems: PaletteItem[] = tasks
+      .filter((t) => !t.archived)
+      .slice(0, 8)
+      .map((t) => ({
+        id: `task-${t.id}`,
+        label: t.title,
+        group: 'Tasks',
+        hint: t.completed ? 'Done' : t.priority,
+        icon: CheckSquare,
+        action: () => onNavigate('tasks'),
+      }))
+    const habitItems: PaletteItem[] = habits.slice(0, 6).map((h) => ({
+      id: `habit-${h.id}`,
+      label: h.title,
+      group: 'Habits',
+      hint: `${h.streak}d streak`,
+      icon: Repeat,
+      action: () => onNavigate('habits'),
+    }))
+    const cardItems: PaletteItem[] = canvasCards.slice(0, 6).map((c) => ({
+      id: `card-${c.id}`,
+      label: c.title || 'Untitled card',
+      group: 'Canvas',
+      hint: 'Card',
+      icon: LayoutDashboard,
+      action: () => onNavigate('canvas'),
+    }))
+    const all = [...base, ...taskItems, ...noteItems, ...habitItems, ...cardItems]
     if (!query.trim()) return all
     const q = query.trim().toLowerCase()
     return all.filter(
@@ -89,7 +122,7 @@ export function CommandPalette({
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     )
-  }, [notes, query, onNavigate, onNewNote, onNewSticky, onToggleWidget, onOpenCoverModal])
+  }, [tasks, habits, notes, canvasCards, query, onNavigate, onNewNote, onNewSticky, onToggleWidget, onOpenCoverModal])
 
   useEffect(() => {
     setSelectedIndex(0)

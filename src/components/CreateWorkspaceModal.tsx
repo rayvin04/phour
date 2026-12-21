@@ -1,5 +1,6 @@
 import { FolderOpen, Plus, X } from 'lucide-react'
-import { useState } from 'react'
+import { m } from 'motion/react'
+import { useEffect, useState } from 'react'
 import { phourApi } from '@/lib/phour-bridge'
 import { ACCENT_PRESETS } from '@/lib/theme'
 
@@ -19,6 +20,15 @@ export function CreateWorkspaceModal({
   const [customPath, setCustomPath] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [open, onClose])
 
   if (!open) return null
 
@@ -60,7 +70,10 @@ export function CreateWorkspaceModal({
         padding: 20,
       }}
     >
-      <form
+      <m.form
+        initial={{ opacity: 0, scale: 0.97, y: 6 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', bounce: 0, duration: 0.22 }}
         onSubmit={(e) => void handleSubmit(e)}
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -173,7 +186,7 @@ export function CreateWorkspaceModal({
             <span>{busy ? 'Creating...' : 'Create workspace'}</span>
           </button>
         </div>
-      </form>
+      </m.form>
     </div>
   )
 }
