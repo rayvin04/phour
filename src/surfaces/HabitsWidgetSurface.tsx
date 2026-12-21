@@ -39,13 +39,14 @@ export function HabitsWidgetSurface() {
 
   return (
     <div className="surface-shell">
-      <header className="surface-bar" data-tauri-drag-region>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} data-tauri-drag-region>
+      <header className="surface-bar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontFamily: 'var(--font-pixel)', fontSize: 12 }}>Habits</span>
           <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>
             {doneCount}/{habits.length}
           </span>
         </div>
+        <div data-tauri-drag-region style={{ flex: 1, height: '100%', cursor: 'grab', minWidth: 24 }} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <button
             type="button"

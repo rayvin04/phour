@@ -1,6 +1,7 @@
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CommandPalette } from '@/components/CommandPalette'
+import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { phourApi } from '@/lib/phour-bridge'
@@ -79,6 +80,7 @@ function MainDesktopApp({
   const [section, setSection] = useState<NavSection>('home')
   const [focusMinutes, setFocusMinutes] = useState(25)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [createWsOpen, setCreateWsOpen] = useState(false)
   const [profilesState, setProfilesState] = useState<ProfilesState>({
     activeProfileId: '',
     profiles: [],
@@ -189,12 +191,16 @@ function MainDesktopApp({
   }
 
   const handleSwitchProfile = async (id: string) => {
+    setSelectedNoteId(null)
+    setActiveExternal(null)
     await phourApi.switchProfile(id)
     await refreshAll()
   }
 
-  const handleCreateProfile = async (name: string) => {
-    await phourApi.createProfile(name)
+  const handleCreateProfile = async (name: string, customPath?: string, accentId?: string) => {
+    setSelectedNoteId(null)
+    setActiveExternal(null)
+    await phourApi.createProfile(name, customPath, accentId)
     await refreshAll()
   }
 
@@ -252,10 +258,7 @@ function MainDesktopApp({
     <LazyMotion features={domAnimation} strict>
       <div className="app-frame">
         <Titlebar
-          profiles={profilesState.profiles}
-          activeProfile={activeProfile}
           theme={settings.theme}
-          onSwitchProfile={(id) => void handleSwitchProfile(id)}
           onToggleTheme={() =>
             void handleUpdateSettings({
               ...settings,
@@ -264,11 +267,14 @@ function MainDesktopApp({
           }
           onNewSticky={() => void handleNewSticky()}
           onOpenCommandPalette={() => setPaletteOpen(true)}
-          onOpenSettingsProfiles={() => setSection('settings')}
         />
 
         <div className="app-body">
           <Sidebar
+            profiles={profilesState.profiles}
+            activeProfile={activeProfile}
+            onSwitchProfile={(id) => void handleSwitchProfile(id)}
+            onOpenCreateWorkspace={() => setCreateWsOpen(true)}
             active={section}
             onSelect={setSection}
             openTasksCount={openTasksCount}
@@ -393,6 +399,16 @@ function MainDesktopApp({
                     settings={settings}
                     onSwitchProfile={(id) => void handleSwitchProfile(id)}
                     onCreateProfile={handleCreateProfile}
+                    onRenameProfile={async (id, name) => {
+                      await phourApi.renameProfile(id, name)
+                      await refreshAll()
+                    }}
+                    onRemoveProfile={async (id) => {
+                      setSelectedNoteId(null)
+                      setActiveExternal(null)
+                      await phourApi.removeProfile(id)
+                      await refreshAll()
+                    }}
                     onUpdateSettings={handleUpdateSettings}
                     onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
                     onNewSticky={() => void handleNewSticky()}
@@ -416,6 +432,12 @@ function MainDesktopApp({
           }}
           onNewSticky={() => void handleNewSticky()}
           onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
+        />
+
+        <CreateWorkspaceModal
+          open={createWsOpen}
+          onClose={() => setCreateWsOpen(false)}
+          onCreate={handleCreateProfile}
         />
       </div>
     </LazyMotion>

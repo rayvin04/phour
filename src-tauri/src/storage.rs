@@ -338,6 +338,48 @@ pub fn create_profile(
     Ok(profile)
 }
 
+pub fn rename_profile(
+    state: &mut ProfilesState,
+    profile_id: &str,
+    name: String,
+    accent_id: Option<String>,
+) -> Result<ProfilesState, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Workspace name cannot be empty".to_string());
+    }
+    let found = state
+        .profiles
+        .iter_mut()
+        .find(|p| p.id == profile_id)
+        .ok_or_else(|| "Workspace not found".to_string())?;
+    found.name = trimmed.to_string();
+    if let Some(acc) = accent_id {
+        if !acc.trim().is_empty() {
+            found.accent_id = acc;
+        }
+    }
+    save_profiles_state(state)?;
+    Ok(state.clone())
+}
+
+/// Removes a workspace bookmark from profiles.json ONLY — NEVER deletes any files on disk.
+pub fn remove_profile(state: &mut ProfilesState, profile_id: &str) -> Result<ProfilesState, String> {
+    if state.profiles.len() <= 1 {
+        return Err("You must keep at least one workspace.".to_string());
+    }
+    let before = state.profiles.len();
+    state.profiles.retain(|p| p.id != profile_id);
+    if state.profiles.len() == before {
+        return Err("Workspace not found".to_string());
+    }
+    if state.active_profile_id == profile_id {
+        state.active_profile_id = state.profiles[0].id.clone();
+    }
+    save_profiles_state(state)?;
+    Ok(state.clone())
+}
+
 // ---------------------------------------------------------------------------
 // Tasks CRUD
 // ---------------------------------------------------------------------------
@@ -1024,8 +1066,22 @@ pub fn delete_note(conn: &Connection, id: &str) -> Result<(), String> {
     let note = get_note(conn, id)?;
     let now = now_iso();
 
-    if Path::new(&note.file_path).exists() {
-        let _ = fs::remove_file(&note.file_path);
+    // Safe delete: move vault note to <vault>/.phour/trash/ instead of destroying permanently.
+    let src = Path::new(&note.file_path);
+    if src.exists() {
+        let trash_dir = src
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|vault| vault.join(".phour").join("trash"));
+        if let Some(dir) = trash_dir {
+            if fs::create_dir_all(&dir).is_ok() {
+                let target = dir.join(format!("{}-{}", &id[..8.min(id.len())], note.file_name));
+                if fs::rename(src, &target).is_err() {
+                    let _ = fs::copy(src, &target);
+                    let _ = fs::remove_file(src);
+                }
+            }
+        }
     }
 
     conn.execute(

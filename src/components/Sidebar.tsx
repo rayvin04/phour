@@ -1,18 +1,26 @@
 import {
   CheckSquare,
+  ChevronDown,
   Clock,
   FileText,
   FolderOpen,
   Home,
   LayoutGrid,
+  Plus,
   Repeat,
   Settings,
   StickyNote,
 } from 'lucide-react'
 import { m } from 'motion/react'
-import type { NavSection } from '@/types/phour'
+import { useState } from 'react'
+import { ACCENT_PRESETS } from '@/lib/theme'
+import type { NavSection, Profile } from '@/types/phour'
 
 interface SidebarProps {
+  profiles: Profile[]
+  activeProfile: Profile | undefined
+  onSwitchProfile: (id: string) => void
+  onOpenCreateWorkspace: () => void
   active: NavSection
   onSelect: (section: NavSection) => void
   openTasksCount: number
@@ -44,6 +52,10 @@ const WORKSPACE_ITEMS: { id: NavSection; label: string; icon: typeof Home }[] = 
 ]
 
 export function Sidebar({
+  profiles,
+  activeProfile,
+  onSwitchProfile,
+  onOpenCreateWorkspace,
   active,
   onSelect,
   openTasksCount,
@@ -51,6 +63,11 @@ export function Sidebar({
   onToggleWidget,
   onNewSticky,
 }: SidebarProps) {
+  const [wsOpen, setWsOpen] = useState(false)
+
+  const accentHex = (accentId?: string) =>
+    ACCENT_PRESETS.find((a) => a.id === accentId)?.hex ?? '#6D4AFF'
+
   const renderNav = (item: { id: NavSection; label: string; icon: typeof Home }) => {
     const Icon = item.icon
     const isActive = active === item.id
@@ -91,6 +108,145 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <div className="nav-group">
+        {/* Prominent Workspace Switcher + New Workspace button */}
+        <div style={{ position: 'relative', marginBottom: 8 }}>
+          <button
+            type="button"
+            onClick={() => setWsOpen((o) => !o)}
+            style={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              height: 40,
+              padding: '0 10px',
+              borderRadius: 10,
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-strong)',
+              boxShadow: 'var(--specular-top)',
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+              <span
+                style={{
+                  width: 9,
+                  height: 9,
+                  borderRadius: 3,
+                  background: accentHex(activeProfile?.accentId),
+                  flexShrink: 0,
+                }}
+              />
+              <span
+                style={{
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'var(--text-primary)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {activeProfile?.name ?? 'Personal'}
+              </span>
+            </div>
+            <ChevronDown size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          </button>
+
+          {wsOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 46,
+                left: 0,
+                right: 0,
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 11,
+                padding: 6,
+                zIndex: 60,
+                boxShadow: 'var(--shadow-pop)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+              }}
+            >
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', padding: '4px 8px' }}>
+                Workspaces
+              </div>
+              {profiles.map((p) => {
+                const current = p.id === activeProfile?.id
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      onSwitchProfile(p.id)
+                      setWsOpen(false)
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      width: '100%',
+                      padding: '7px 8px',
+                      borderRadius: 7,
+                      border: 'none',
+                      background: current ? 'var(--accent-soft)' : 'transparent',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5,
+                      fontWeight: current ? 600 : 500,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: 3,
+                        background: accentHex(p.accentId),
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {p.name}
+                    </span>
+                  </button>
+                )
+              })}
+              <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 0' }} />
+              <button
+                type="button"
+                onClick={() => {
+                  setWsOpen(false)
+                  onOpenCreateWorkspace()
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  width: '100%',
+                  padding: '7px 8px',
+                  borderRadius: 7,
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--accent)',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <Plus size={14} />
+                <span>New workspace</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="nav-label">Daily</div>
         {PRIMARY_ITEMS.map(renderNav)}
 

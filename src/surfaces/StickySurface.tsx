@@ -74,8 +74,8 @@ export function StickySurface({ noteId }: { noteId: string }) {
 
   return (
     <div className={`surface-shell sticky-shell sticky-${color}`}>
-      <header className="surface-bar" data-tauri-drag-region>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }} data-tauri-drag-region>
+      <header className="surface-bar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <GripHorizontal
             size={13}
             style={{ color: 'var(--text-muted)', pointerEvents: 'none', marginRight: 2 }}
@@ -101,6 +101,8 @@ export function StickySurface({ noteId }: { noteId: string }) {
             />
           ))}
         </div>
+
+        <div data-tauri-drag-region style={{ flex: 1, height: '100%', cursor: 'grab', minWidth: 24 }} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
           <span

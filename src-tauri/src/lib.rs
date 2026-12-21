@@ -88,6 +88,46 @@ fn create_profile(
 }
 
 #[tauri::command]
+fn rename_profile(
+    app: AppHandle,
+    state: State<AppState>,
+    profile_id: String,
+    name: String,
+    accent_id: Option<String>,
+) -> Result<ProfilesState, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    let next = storage::rename_profile(&mut guard, &profile_id, name, accent_id)?;
+    drop(guard);
+    widgets::broadcast_data_change(&app, "profile");
+    Ok(next)
+}
+
+#[tauri::command]
+fn remove_profile(
+    app: AppHandle,
+    state: State<AppState>,
+    vault_watcher: State<watcher::VaultWatcher>,
+    profile_id: String,
+) -> Result<ProfilesState, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    let next = storage::remove_profile(&mut guard, &profile_id)?;
+    let vault_path = PathBuf::from(storage::get_active_profile(&next)?.vault_path);
+    drop(guard);
+    let _ = vault_watcher.watch_vault(app.clone(), &vault_path);
+    widgets::broadcast_data_change(&app, "profile");
+    Ok(next)
+}
+
+#[tauri::command]
+fn close_current_window(window: tauri::WebviewWindow) {
+    if window.label() == "main" {
+        let _ = window.close();
+    } else {
+        let _ = window.destroy();
+    }
+}
+
+#[tauri::command]
 fn get_app_settings(state: State<AppState>) -> Result<AppSettings, String> {
     let guard = state.settings.lock().map_err(|_| "Lock error")?;
     Ok(guard.clone())
@@ -741,6 +781,9 @@ pub fn run() {
             get_profiles_state,
             switch_profile,
             create_profile,
+            rename_profile,
+            remove_profile,
+            close_current_window,
             get_app_settings,
             update_app_settings,
             list_tasks,

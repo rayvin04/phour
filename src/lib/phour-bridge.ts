@@ -612,8 +612,28 @@ export const phourApi = {
     if (isTauriRuntime()) await getCurrentWindow().toggleMaximize()
   },
   async closeWindow(): Promise<void> {
-    if (isTauriRuntime()) await getCurrentWindow().close()
+    if (isTauriRuntime()) await invoke('close_current_window')
     else window.close()
+  },
+  async renameProfile(profileId: string, name: string, accentId?: string): Promise<ProfilesState> {
+    if (isTauriRuntime()) return invoke('rename_profile', { profileId, name, accentId })
+    const db = readPreviewDb()
+    db.profiles.profiles = db.profiles.profiles.map((p) =>
+      p.id === profileId ? { ...p, name, accentId: accentId ?? p.accentId } : p,
+    )
+    writePreviewDb(db)
+    return db.profiles
+  },
+  async removeProfile(profileId: string): Promise<ProfilesState> {
+    if (isTauriRuntime()) return invoke('remove_profile', { profileId })
+    const db = readPreviewDb()
+    if (db.profiles.profiles.length <= 1) throw new Error('You must keep at least one workspace.')
+    db.profiles.profiles = db.profiles.profiles.filter((p) => p.id !== profileId)
+    if (db.profiles.activeProfileId === profileId) {
+      db.profiles.activeProfileId = db.profiles.profiles[0].id
+    }
+    writePreviewDb(db)
+    return db.profiles
   },
 
   // Cloud Sync

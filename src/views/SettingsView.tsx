@@ -29,6 +29,8 @@ interface SettingsViewProps {
   settings: AppSettings
   onSwitchProfile: (id: string) => void
   onCreateProfile: (name: string) => Promise<void>
+  onRenameProfile: (id: string, name: string) => Promise<void>
+  onRemoveProfile: (id: string) => Promise<void>
   onUpdateSettings: (next: AppSettings) => Promise<void>
   onToggleWidget: (kind: 'todo' | 'habits') => void
   onNewSticky: () => void
@@ -40,11 +42,15 @@ export function SettingsView({
   settings,
   onSwitchProfile,
   onCreateProfile,
+  onRenameProfile,
+  onRemoveProfile,
   onUpdateSettings,
   onToggleWidget,
   onNewSticky,
 }: SettingsViewProps) {
   const [newProfileName, setNewProfileName] = useState('')
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameText, setRenameText] = useState('')
   const [connected, setConnected] = useState(false)
   const [manualToken, setManualToken] = useState('')
   const [syncLink, setSyncLink] = useState<SyncLink | null>(null)
@@ -141,30 +147,59 @@ export function SettingsView({
         </div>
       </div>
 
-      {/* 1. Local Profiles */}
+      {/* 1. Local Workspaces */}
       <section className="card stack" style={{ gap: 14 }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
-          <h2 className="card-title">Local Profiles (100% Offline)</h2>
-          <span className="pill">{profiles.length} on this PC</span>
+          <h2 className="card-title">Local Workspaces (100% Offline)</h2>
+          <span className="pill">{profiles.length} on this PC · files never deleted on remove</span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {profiles.map((p) => {
             const isActive = p.id === activeProfile?.id
+            const isRenaming = renamingId === p.id
             return (
               <div key={p.id} className="row-item">
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="row-title">
-                    {p.name}{' '}
-                    {isActive && (
-                      <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 6 }}>
-                        Active
-                      </span>
-                    )}
-                  </div>
-                  <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                    {p.vaultPath}
-                  </div>
+                  {isRenaming ? (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault()
+                        if (!renameText.trim()) return
+                        await onRenameProfile(p.id, renameText.trim())
+                        setRenamingId(null)
+                      }}
+                      style={{ display: 'flex', gap: 6 }}
+                    >
+                      <input
+                        autoFocus
+                        className="input"
+                        style={{ height: 28, fontSize: 12.5, padding: '0 8px', maxWidth: 220 }}
+                        value={renameText}
+                        onChange={(e) => setRenameText(e.target.value)}
+                      />
+                      <button type="submit" className="btn btn-primary btn-sm">
+                        Save
+                      </button>
+                      <button type="button" className="btn btn-sm" onClick={() => setRenamingId(null)}>
+                        Cancel
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="row-title">
+                        {p.name}{' '}
+                        {isActive && (
+                          <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 6 }}>
+                            Active
+                          </span>
+                        )}
+                      </div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                        {p.vaultPath}
+                      </div>
+                    </>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -172,8 +207,20 @@ export function SettingsView({
                   onClick={() => void phourApi.openInOs(p.vaultPath)}
                 >
                   <FolderOpen size={13} />
-                  <span>Open folder</span>
+                  <span>Open</span>
                 </button>
+                {!isRenaming && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setRenamingId(p.id)
+                      setRenameText(p.name)
+                    }}
+                  >
+                    Rename
+                  </button>
+                )}
                 {!isActive && (
                   <button
                     type="button"
@@ -181,6 +228,16 @@ export function SettingsView({
                     onClick={() => onSwitchProfile(p.id)}
                   >
                     Switch
+                  </button>
+                )}
+                {profiles.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    title="Removes workspace from Phour only — never deletes files on your PC"
+                    onClick={() => void onRemoveProfile(p.id)}
+                  >
+                    Remove
                   </button>
                 )}
               </div>
@@ -191,13 +248,13 @@ export function SettingsView({
         <form onSubmit={handleCreateProfile} style={{ display: 'flex', gap: 8 }}>
           <input
             className="input"
-            placeholder="New local profile name (e.g., Work, School)..."
+            placeholder="New local workspace name (e.g., Work, School)..."
             value={newProfileName}
             onChange={(e) => setNewProfileName(e.target.value)}
           />
           <button type="submit" className="btn btn-primary">
             <Plus size={14} />
-            <span>Create profile</span>
+            <span>New workspace</span>
           </button>
         </form>
       </section>
