@@ -188,7 +188,7 @@ fn delete_canvas_card(
 ) -> Result<(), String> {
     let vault = active_vault_path(&state)?;
     let conn = storage::open_profile_db(&vault)?;
-    storage::delete_canvas_card(&conn, &id)?;
+    storage::delete_canvas_card(&conn, &vault, &id)?;
     widgets::broadcast_data_change(&app, "canvas");
     Ok(())
 }

@@ -13,7 +13,7 @@ import {
   StickyNote,
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getWorkspaceIconAsset } from '@/lib/covers'
 import { ACCENT_PRESETS } from '@/lib/theme'
 import type { NavSection, Profile } from '@/types/phour'
@@ -70,6 +70,25 @@ export function Sidebar({
   onNewSticky,
 }: SidebarProps) {
   const [wsOpen, setWsOpen] = useState(false)
+  const wsMenuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!wsOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (wsMenuRef.current && !wsMenuRef.current.contains(e.target as Node)) {
+        setWsOpen(false)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWsOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [wsOpen])
 
   const accentHex = (accentId?: string) =>
     ACCENT_PRESETS.find((a) => a.id === accentId)?.hex ?? '#6D4AFF'
@@ -115,7 +134,7 @@ export function Sidebar({
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-hidden={collapsed}>
       <div className="nav-group">
         {/* Prominent Workspace Switcher + New Workspace button */}
-        <div style={{ position: 'relative', marginBottom: 8 }}>
+        <div ref={wsMenuRef} style={{ position: 'relative', marginBottom: 8 }}>
           <button
             type="button"
             onClick={() => setWsOpen((o) => !o)}
@@ -231,15 +250,26 @@ export function Sidebar({
                       textAlign: 'left',
                     }}
                   >
-                    <span
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 3,
-                        background: accentHex(p.accentId),
-                        flexShrink: 0,
-                      }}
-                    />
+                    {getWorkspaceIconAsset(p.iconPreset) ? (
+                      <img
+                        src={getWorkspaceIconAsset(p.iconPreset) ?? ''}
+                        alt=""
+                        width={15}
+                        height={15}
+                        className="ws-icon-img"
+                        style={{ width: 15, height: 15, objectFit: 'contain', flexShrink: 0 }}
+                      />
+                    ) : (
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 3,
+                          background: accentHex(p.accentId),
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {p.name}
                     </span>

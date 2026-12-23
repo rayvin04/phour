@@ -19,7 +19,7 @@ impl Default for VaultWatcher {
 
 impl VaultWatcher {
     pub fn watch_vault(&self, app: AppHandle, vault_path: &Path) -> Result<(), String> {
-        let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(5)));
+        let last_emit = Arc::new(Mutex::new(None::<Instant>));
         let throttle = Duration::from_millis(300);
 
         let mut watcher = recommended_watcher(move |res: notify::Result<Event>| {
@@ -43,8 +43,12 @@ impl VaultWatcher {
 
             let mut should_emit = false;
             if let Ok(mut guard) = last_emit.lock() {
-                if guard.elapsed() >= throttle {
-                    *guard = Instant::now();
+                let elapsed_ok = match *guard {
+                    Some(prev) => prev.elapsed() >= throttle,
+                    None => true,
+                };
+                if elapsed_ok {
+                    *guard = Some(Instant::now());
                     should_emit = true;
                 }
             }
@@ -56,6 +60,7 @@ impl VaultWatcher {
 
         for subdir in ["notes", "stickies"] {
             let target = vault_path.join(subdir);
+            let _ = std::fs::create_dir_all(&target);
             if target.exists() {
                 let _ = watcher.watch(&target, RecursiveMode::NonRecursive);
             }

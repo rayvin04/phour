@@ -61,6 +61,7 @@ export function FocusWidgetSurface() {
     if (running) return
     setMinutes(m)
     setSecondsLeft(m * 60)
+    startedAtRef.current = null
   }
 
   const toggleRun = () => {

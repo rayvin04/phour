@@ -1130,6 +1130,9 @@ pub fn update_note(conn: &Connection, input: UpdateNoteInput) -> Result<NoteItem
         }
     }
     if let Some(content) = input.content {
+        if let Some(parent) = Path::new(&note.file_path).parent() {
+            let _ = fs::create_dir_all(parent);
+        }
         fs::write(&note.file_path, &content)
             .map_err(|e| format!("Failed saving note to disk: {}", e))?;
         note.content = content;
@@ -1181,8 +1184,9 @@ pub fn delete_note(conn: &Connection, id: &str) -> Result<(), String> {
             if fs::create_dir_all(&dir).is_ok() {
                 let target = dir.join(format!("{}-{}", &id[..8.min(id.len())], note.file_name));
                 if fs::rename(src, &target).is_err() {
-                    let _ = fs::copy(src, &target);
-                    let _ = fs::remove_file(src);
+                    if fs::copy(src, &target).is_ok() {
+                        let _ = fs::remove_file(src);
+                    }
                 }
             }
         }
@@ -1994,9 +1998,28 @@ pub fn update_canvas_card(
     Ok(updated)
 }
 
-pub fn delete_canvas_card(conn: &Connection, id: &str) -> Result<(), String> {
+pub fn delete_canvas_card(conn: &Connection, vault_path: &Path, id: &str) -> Result<(), String> {
+    let image_path: Option<String> = conn
+        .query_row(
+            "SELECT image_path FROM canvas_cards WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .flatten();
+
     conn.execute("DELETE FROM canvas_cards WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
+
+    // Only clean up Phour's own copied vault asset — never touch external PC files
+    if let Some(img) = image_path {
+        let assets_dir = vault_path.join(".phour").join("canvas-assets");
+        let img_path = Path::new(&img);
+        if img_path.starts_with(&assets_dir) && img_path.is_file() {
+            let _ = fs::remove_file(img_path);
+        }
+    }
     Ok(())
 }
 
@@ -2064,11 +2087,19 @@ pub fn restore_trashed_note(
     }
     let content = fs::read_to_string(&trash_path)
         .map_err(|e| format!("Failed reading trashed note: {}", e))?;
-    let stem = Path::new(clean)
+    let raw_stem = Path::new(clean)
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("Restored note")
-        .to_string();
+        .unwrap_or("Restored note");
+    // Strip the 8-hex-char trash prefix (e.g. "a1b2c3d4-My Note" -> "My Note")
+    let stem = if raw_stem.len() > 9
+        && raw_stem.as_bytes()[8] == b'-'
+        && raw_stem[..8].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        raw_stem[9..].to_string()
+    } else {
+        raw_stem.to_string()
+    };
     let ext = Path::new(clean)
         .extension()
         .and_then(|e| e.to_str())
@@ -2149,6 +2180,8 @@ pub fn export_workspace_backup_zip(
 
     add_dir_to_zip(&mut zip, &vault_path.join("notes"), &vault_path.join("notes"), "notes", options)?;
     add_dir_to_zip(&mut zip, &vault_path.join("stickies"), &vault_path.join("stickies"), "stickies", options)?;
+    let canvas_assets = vault_path.join(".phour").join("canvas-assets");
+    add_dir_to_zip(&mut zip, &canvas_assets, &canvas_assets, ".phour/canvas-assets", options)?;
 
     let db_path = vault_path.join(".phour").join("phour.db");
     if db_path.exists() {
@@ -2255,7 +2288,17 @@ fn sanitize_filename(name: &str) -> String {
         .collect();
     let trimmed = cleaned.trim().trim_matches('.');
     if trimmed.is_empty() {
-        "Untitled".to_string()
+        return "Untitled".to_string();
+    }
+    let upper = trimmed.to_ascii_uppercase();
+    let is_win_reserved = matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    );
+    if is_win_reserved {
+        format!("{}-note", trimmed)
     } else {
         trimmed.to_string()
     }

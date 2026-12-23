@@ -78,10 +78,31 @@ export function App() {
   })
 
   useEffect(() => {
+    let disposed = false
     void phourApi.getSettings().then((s) => {
+      if (disposed) return
       setSettings(s)
       applyTheme(s.theme, s.accentId)
     })
+    let unsub: (() => void) | undefined
+    void phourApi
+      .subscribeDataChanges((domain) => {
+        if (domain === 'settings') {
+          void phourApi.getSettings().then((s) => {
+            if (disposed) return
+            setSettings(s)
+            applyTheme(s.theme, s.accentId)
+          })
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn()
+        else unsub = fn
+      })
+    return () => {
+      disposed = true
+      unsub?.()
+    }
   }, [])
 
   useEffect(() => {

@@ -7,9 +7,10 @@ import type { Habit } from '@/types/phour'
 export function HabitsWidgetSurface() {
   const [habits, setHabits] = useState<Habit[]>([])
   const [pinned, setPinned] = useState(true)
-  const today = todayIso()
+  const [today, setToday] = useState(() => todayIso())
 
   const refresh = async () => {
+    setToday(todayIso())
     const list = await phourApi.listHabits()
     setHabits(list)
   }
@@ -22,6 +23,10 @@ export function HabitsWidgetSurface() {
       if (disposed) fn()
       else unsub = fn
     })
+    const midnightTimer = window.setInterval(() => {
+      const next = todayIso()
+      setToday((prev) => (prev === next ? prev : next))
+    }, 60_000)
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
         e.preventDefault()
@@ -34,6 +39,7 @@ export function HabitsWidgetSurface() {
     return () => {
       disposed = true
       unsub?.()
+      window.clearInterval(midnightTimer)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [])
