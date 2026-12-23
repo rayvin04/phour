@@ -2,7 +2,7 @@ export type FileBadgeKind = 'md' | 'txt' | 'docx' | 'pdf' | 'data' | 'img' | 'ot
 
 export function normalizeExt(raw: string | null | undefined): string {
   if (!raw) return ''
-  return raw.replace(/^\./, '').trim().toLowerCase()
+  return raw.trim().replace(/^\./, '').toLowerCase()
 }
 
 export function extFromFileName(name: string): string {

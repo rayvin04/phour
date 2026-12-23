@@ -116,7 +116,9 @@ pub fn ensure_profile_layout(vault_path: &Path) -> Result<(), String> {
 }
 
 pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
-    let db_path = vault_path.join(".phour").join("phour.db");
+    let meta_dir = vault_path.join(".phour");
+    fs::create_dir_all(&meta_dir).map_err(|e| format!("Failed creating .phour folder: {}", e))?;
+    let db_path = meta_dir.join("phour.db");
     let conn = Connection::open(db_path).map_err(|e| format!("Failed opening SQLite DB: {}", e))?;
     conn.execute_batch(
         "
@@ -1084,6 +1086,12 @@ pub fn create_note(
         .to_string();
     let file_path = candidate.to_string_lossy().to_string();
     let now = now_iso();
+
+    // Clear any previously soft-deleted row holding this exact file_path so restoring or recreating a note never violates UNIQUE(file_path).
+    let _ = conn.execute(
+        "DELETE FROM notes_index WHERE file_path = ?1 AND deleted_at IS NOT NULL",
+        params![file_path],
+    );
 
     conn.execute(
         "INSERT INTO notes_index (id, title, file_name, file_path, extension, color, folder, pinned, is_sticky, updated_at)
@@ -2315,5 +2323,135 @@ fn build_excerpt(content: &str) -> String {
         format!("{}...", short)
     } else {
         line.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    fn temp_vault(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("phour-test-{}-{}", name, Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("create temp vault");
+        dir
+    }
+
+    #[test]
+    fn sanitize_filename_guards_windows_reserved_and_illegal_chars() {
+        assert_eq!(sanitize_filename("CON"), "CON-note");
+        assert_eq!(sanitize_filename("nul"), "nul-note");
+        assert_eq!(sanitize_filename("COM1"), "COM1-note");
+        assert_eq!(sanitize_filename("  ...  "), "Untitled");
+        assert_eq!(sanitize_filename("Q1: Launch / Plan?"), "Q1- Launch - Plan-");
+        assert_eq!(sanitize_filename("Weekly Notes"), "Weekly Notes");
+    }
+
+    #[test]
+    fn compute_streak_counts_consecutive_local_days() {
+        let today = Local::now().date_naive();
+        let d0 = today.format("%Y-%m-%d").to_string();
+        let d1 = (today - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let d2 = (today - chrono::Duration::days(2)).format("%Y-%m-%d").to_string();
+        let d4 = (today - chrono::Duration::days(4)).format("%Y-%m-%d").to_string();
+
+        assert_eq!(compute_streak(&[]), 0);
+        assert_eq!(compute_streak(&[d0.clone()]), 1);
+        assert_eq!(compute_streak(&[d2.clone(), d1.clone(), d0.clone()]), 3);
+        // Yesterday-only streak stays alive until end of today
+        assert_eq!(compute_streak(&[d2.clone(), d1.clone()]), 2);
+        // Gap breaks streak cleanly
+        assert_eq!(compute_streak(&[d4, d1, d0]), 2);
+    }
+
+    #[test]
+    fn note_trash_restore_strips_uuid_prefix_and_preserves_content() {
+        let vault = temp_vault("trash-restore");
+        let conn = open_profile_db(&vault).expect("open db");
+
+        let note = create_note(
+            &conn,
+            &vault,
+            CreateNoteInput {
+                title: "Design Spec".to_string(),
+                content: Some("# Hello Phour\nLocal first!".to_string()),
+                extension: Some("md".to_string()),
+                color: None,
+                folder: Some("Work".to_string()),
+                pinned: Some(false),
+                is_sticky: Some(false),
+            },
+        )
+        .expect("create note");
+
+        assert!(Path::new(&note.file_path).exists());
+        delete_note(&conn, &note.id).expect("delete note");
+        assert!(!Path::new(&note.file_path).exists());
+
+        let trashed = list_trashed_notes(&vault).expect("list trash");
+        assert_eq!(trashed.len(), 1);
+
+        let restored = restore_trashed_note(&conn, &vault, &trashed[0].file_name)
+            .expect("restore trashed note");
+        assert_eq!(restored.title, "Design Spec");
+        assert_eq!(restored.content, "# Hello Phour\nLocal first!");
+        assert!(list_trashed_notes(&vault).expect("trash empty").is_empty());
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn canvas_image_card_copies_to_vault_and_cleans_up_on_delete_without_touching_source() {
+        let vault = temp_vault("canvas-img");
+        let conn = open_profile_db(&vault).expect("open db");
+
+        // External source image (1x1 PNG header bytes)
+        let ext_src = std::env::temp_dir().join(format!("phour-src-{}.png", Uuid::new_v4()));
+        fs::write(&ext_src, b"\x89PNG\r\n\x1a\nfake-png-bytes").expect("write source");
+
+        let card = create_canvas_card(
+            &conn,
+            &vault,
+            CreateCanvasCardInput {
+                title: Some("Moodboard".to_string()),
+                content: None,
+                color: Some("violet".to_string()),
+                x: 48.0,
+                y: 72.0,
+                width: Some(320.0),
+                height: Some(240.0),
+                source_image_path: Some(ext_src.to_string_lossy().to_string()),
+                image_data_url: None,
+            },
+        )
+        .expect("create image card");
+
+        let copied = card.image_path.clone().expect("image path set");
+        assert!(Path::new(&copied).exists());
+        assert!(Path::new(&copied).starts_with(vault.join(".phour").join("canvas-assets")));
+
+        // Export ZIP backup and verify .phour/phour.db and .phour/canvas-assets/* are included
+        let out_dir = temp_vault("zip-out");
+        let zip_path = export_workspace_backup_zip(&vault, "Personal", &out_dir).expect("export zip");
+        let zip_file = fs::File::open(&zip_path).expect("open zip");
+        let mut archive = zip::ZipArchive::new(zip_file).expect("read zip");
+        let mut names = Vec::new();
+        for i in 0..archive.len() {
+            let mut f = archive.by_index(i).expect("zip entry");
+            let mut buf = Vec::new();
+            let _ = f.read_to_end(&mut buf);
+            names.push(f.name().to_string());
+        }
+        assert!(names.iter().any(|n| n == ".phour/phour.db"));
+        assert!(names.iter().any(|n| n.starts_with(".phour/canvas-assets/")));
+
+        // Delete card: vault copy removed, user's external original untouched!
+        delete_canvas_card(&conn, &vault, &card.id).expect("delete card");
+        assert!(!Path::new(&copied).exists());
+        assert!(ext_src.exists());
+
+        let _ = fs::remove_file(&ext_src);
+        let _ = fs::remove_dir_all(&out_dir);
+        let _ = fs::remove_dir_all(&vault);
     }
 }

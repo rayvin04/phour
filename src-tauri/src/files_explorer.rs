@@ -239,3 +239,99 @@ fn encode_base64(input: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn write_text_file_enforces_allowed_roots_and_blocks_executables() {
+        let base = std::env::temp_dir().join(format!("phour-fs-test-{}", Uuid::new_v4()));
+        let allowed_dir = base.join("allowed");
+        let outside_dir = base.join("outside");
+        fs::create_dir_all(&allowed_dir).expect("create allowed");
+        fs::create_dir_all(&outside_dir).expect("create outside");
+
+        let ok_file = allowed_dir.join("notes.txt");
+        let exe_file = allowed_dir.join("evil.exe");
+        let outside_file = outside_dir.join("secret.txt");
+        fs::write(&ok_file, "initial").expect("seed ok");
+        fs::write(&exe_file, "stub").expect("seed exe");
+        fs::write(&outside_file, "do-not-touch").expect("seed outside");
+
+        // Writing inside allowed root succeeds
+        write_text_file(
+            ok_file.to_str().unwrap(),
+            "updated",
+            &[allowed_dir.clone()],
+            &[],
+        )
+        .expect("write inside allowed root");
+        assert_eq!(fs::read_to_string(&ok_file).unwrap(), "updated");
+
+        // Writing executable inside allowed root is blocked
+        let exe_res = write_text_file(
+            exe_file.to_str().unwrap(),
+            "bad",
+            &[allowed_dir.clone()],
+            &[],
+        );
+        assert!(exe_res.is_err());
+
+        // Writing outside allowed root is blocked unless explicitly in allowed_files
+        let out_res = write_text_file(
+            outside_file.to_str().unwrap(),
+            "hacked",
+            &[allowed_dir.clone()],
+            &[],
+        );
+        assert!(out_res.is_err());
+        assert_eq!(fs::read_to_string(&outside_file).unwrap(), "do-not-touch");
+
+        // Explicitly allowed file succeeds
+        write_text_file(
+            outside_file.to_str().unwrap(),
+            "authorized",
+            &[allowed_dir],
+            &[outside_file.clone()],
+        )
+        .expect("write explicitly allowed file");
+        assert_eq!(fs::read_to_string(&outside_file).unwrap(), "authorized");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ensure_safe_path_blocks_credential_filenames() {
+        let base = std::env::temp_dir().join(format!("phour-sec-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(&base).expect("create dir");
+        let npmrc = base.join(".npmrc");
+        fs::write(&npmrc, "//registry.npmjs.org/:_authToken=secret").expect("seed npmrc");
+
+        let res = ensure_safe_path(npmrc.to_str().unwrap());
+        assert!(res.is_err());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn list_directory_hides_dotfiles_and_sorts_dirs_first() {
+        let base = std::env::temp_dir().join(format!("phour-list-test-{}", Uuid::new_v4()));
+        fs::create_dir_all(base.join("zeta-folder")).expect("dir");
+        fs::write(base.join(".hidden"), "x").expect("hidden");
+        fs::write(base.join("alpha.md"), "hi").expect("md");
+        fs::write(base.join("beta.ts"), "export {}").expect("ts");
+
+        let items = list_directory(base.to_str().unwrap()).expect("list");
+        assert_eq!(items.len(), 3);
+        assert!(items[0].is_dir);
+        assert_eq!(items[0].name, "zeta-folder");
+        assert_eq!(items[1].name, "alpha.md");
+        assert!(items[1].editable_in_phour);
+        assert_eq!(items[2].name, "beta.ts");
+        assert!(items[2].editable_in_phour);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+}
