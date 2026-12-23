@@ -19,6 +19,7 @@ import { ACCENT_PRESETS } from '@/lib/theme'
 import type { NavSection, Profile } from '@/types/phour'
 
 interface SidebarProps {
+  collapsed?: boolean
   profiles: Profile[]
   activeProfile: Profile | undefined
   onSwitchProfile: (id: string) => void
@@ -56,6 +57,7 @@ const WORKSPACE_ITEMS: { id: NavSection; label: string; icon: typeof Home }[] = 
 ]
 
 export function Sidebar({
+  collapsed = false,
   profiles,
   activeProfile,
   onSwitchProfile,
@@ -110,7 +112,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`} aria-hidden={collapsed}>
       <div className="nav-group">
         {/* Prominent Workspace Switcher + New Workspace button */}
         <div style={{ position: 'relative', marginBottom: 8 }}>

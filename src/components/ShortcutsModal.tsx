@@ -12,6 +12,7 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
     title: 'Global & Quick Actions',
     items: [
       { keys: 'Ctrl + K', label: 'Open universal Command Palette' },
+      { keys: 'Ctrl + B', label: 'Toggle sidebar' },
       { keys: 'Ctrl + Alt + N', label: 'Pop out floating Sticky Note (anywhere in Windows)' },
       { keys: 'Ctrl + Shift + N', label: 'Create a new Markdown note' },
       { keys: '?', label: 'Show keyboard shortcuts' },
@@ -35,6 +36,7 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
     title: 'Spatial Canvas',
     items: [
       { keys: 'Double-click', label: 'Drop a new card at cursor' },
+      { keys: 'Ctrl + V', label: 'Paste an image onto the canvas' },
       { keys: 'Drag background', label: 'Pan around the dot-grid canvas' },
       { keys: 'Ctrl + Scroll', label: 'Zoom in / out (60% – 150%)' },
     ],

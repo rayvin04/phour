@@ -1,6 +1,8 @@
 import {
   Minus,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Square,
   StickyNote,
@@ -11,6 +13,8 @@ import { phourApi } from '@/lib/phour-bridge'
 
 interface TitlebarProps {
   theme: 'dark' | 'light'
+  sidebarCollapsed: boolean
+  onToggleSidebar: () => void
   onToggleTheme: () => void
   onNewSticky: () => void
   onOpenCommandPalette: () => void
@@ -18,14 +22,27 @@ interface TitlebarProps {
 
 export function Titlebar({
   theme,
+  sidebarCollapsed,
+  onToggleSidebar,
   onToggleTheme,
   onNewSticky,
   onOpenCommandPalette,
 }: TitlebarProps) {
   return (
     <header className="titlebar">
-      <div className="titlebar-left">
-        <div className="brand-mark" style={{ borderRight: 'none' }}>
+      <div className="titlebar-left" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <button
+          type="button"
+          className="win-btn"
+          style={{ width: 30, height: 28 }}
+          onClick={onToggleSidebar}
+          title={sidebarCollapsed ? 'Show sidebar (Ctrl+B)' : 'Hide sidebar (Ctrl+B)'}
+          aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
+          aria-pressed={!sidebarCollapsed}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+        </button>
+        <div className="brand-mark" style={{ borderRight: 'none', paddingLeft: 4 }}>
           <img
             src={
               theme === 'dark'

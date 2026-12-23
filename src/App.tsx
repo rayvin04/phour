@@ -112,6 +112,25 @@ function MainDesktopApp({
   onSettingsChange: (s: AppSettings) => void
 }) {
   const [section, setSection] = useState<NavSection>('home')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('phour_sidebar_collapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('phour_sidebar_collapsed', next ? '1' : '0')
+      } catch {
+        // ignore storage restrictions
+      }
+      return next
+    })
+  }, [])
   const [focusMinutes, setFocusMinutes] = useState(25)
   const [focusSecondsLeft, setFocusSecondsLeft] = useState(25 * 60)
   const [focusRunning, setFocusRunning] = useState(false)
@@ -223,6 +242,12 @@ function MainDesktopApp({
         return
       }
 
+      if ((e.key.toLowerCase() === 'b' || e.key === '\\') && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        toggleSidebar()
+        return
+      }
+
       if (inEditable) return
 
       const nextSection = NAV_KEYS[e.key]
@@ -242,7 +267,7 @@ function MainDesktopApp({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [toggleSidebar])
 
   const activeProfile = useMemo(
     () =>
@@ -403,6 +428,8 @@ function MainDesktopApp({
       <div className="app-frame">
         <Titlebar
           theme={settings.theme}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
           onToggleTheme={() =>
             void handleUpdateSettings({
               ...settings,
@@ -415,6 +442,7 @@ function MainDesktopApp({
 
         <div className="app-body">
           <Sidebar
+            collapsed={sidebarCollapsed}
             profiles={profilesState.profiles}
             activeProfile={activeProfile}
             onSwitchProfile={(id) => void handleSwitchProfile(id)}
