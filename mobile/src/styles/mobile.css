@@ -88,8 +88,8 @@ body,
   flex-direction: column;
 }
 
-/* On real mobile viewports or ?bare=1, go edge-to-edge */
-@media (max-width: 480px) {
+/* On real mobile viewports, installed standalone PWAs, or ?bare=1, go full edge-to-edge */
+@media (max-width: 640px), (display-mode: standalone) {
   .device-stage {
     padding: 0;
   }
@@ -107,8 +107,8 @@ body,
 }
 
 .device-stage.bare .phone-shell {
-  width: 393px;
-  height: 852px;
+  width: 100%;
+  height: 100dvh;
   border-radius: 0;
   border: none;
   box-shadow: none;
