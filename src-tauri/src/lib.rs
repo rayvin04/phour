@@ -1,3 +1,4 @@
+mod diagnostics;
 mod docx_reader;
 mod files_explorer;
 pub mod models;
@@ -191,6 +192,12 @@ fn delete_canvas_card(
     storage::delete_canvas_card(&conn, &vault, &id)?;
     widgets::broadcast_data_change(&app, "canvas");
     Ok(())
+}
+
+#[tauri::command]
+fn get_diagnostics_info(app: AppHandle) -> Result<diagnostics::DiagnosticsInfo, String> {
+    let version = app.package_info().version.to_string();
+    diagnostics::get_diagnostics_info(&version)
 }
 
 #[tauri::command]
@@ -858,6 +865,7 @@ async fn execute_sync(
 // ---------------------------------------------------------------------------
 
 pub fn run() {
+    diagnostics::log_event("INFO", "startup", "Phour Desktop starting");
     let profiles = storage::load_or_init_profiles().expect("Failed initializing Phour profiles");
     let settings = storage::load_settings();
 
@@ -1023,6 +1031,7 @@ pub fn run() {
             update_canvas_card,
             delete_canvas_card,
             get_mcp_server_info,
+            get_diagnostics_info,
             list_trashed_notes,
             restore_trashed_note,
             export_workspace_backup_zip,

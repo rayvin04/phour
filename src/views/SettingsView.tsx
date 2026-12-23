@@ -76,6 +76,15 @@ export function SettingsView({
   const [pendingRemoveProfile, setPendingRemoveProfile] = useState<Profile | null>(null)
   const [mcpInfo, setMcpInfo] = useState<{ binaryPath: string; exists: boolean; configJson: string } | null>(null)
   const [mcpCopied, setMcpCopied] = useState(false)
+  const [diagInfo, setDiagInfo] = useState<{
+    appVersion: string
+    os: string
+    arch: string
+    logDir: string
+    logFile: string
+    logSizeBytes: number
+  } | null>(null)
+  const [diagCopied, setDiagCopied] = useState(false)
   const [trashedNotes, setTrashedNotes] = useState<TrashedNote[]>([])
   const [backupPath, setBackupPath] = useState<string | null>(null)
   const [backupMessage, setBackupMessage] = useState<string | null>(null)
@@ -88,6 +97,7 @@ export function SettingsView({
 
   useEffect(() => {
     void phourApi.getMcpServerInfo().then(setMcpInfo).catch(() => setMcpInfo(null))
+    void phourApi.getDiagnosticsInfo().then(setDiagInfo).catch(() => setDiagInfo(null))
   }, [])
 
   useEffect(() => {
@@ -818,6 +828,53 @@ export function SettingsView({
           ))}
         </div>
       </section>
+
+      {/* 6. Diagnostics & Local Logs */}
+      {diagInfo && (
+        <section className="card stack" style={{ gap: 10 }}>
+          <div className="card-header" style={{ marginBottom: 0 }}>
+            <h2 className="card-title">
+              <Terminal size={15} style={{ color: 'var(--cyan)' }} />
+              <span>Diagnostics &amp; Local Logs</span>
+            </h2>
+            <span className="pill mono">
+              v{diagInfo.appVersion} · {diagInfo.os}/{diagInfo.arch}
+            </span>
+          </div>
+          <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+            Rotating local operational logs (max 2 MB, never stores note contents or sync tokens).
+          </p>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+              {diagInfo.logFile} ({(diagInfo.logSizeBytes / 1024).toFixed(1)} KB)
+            </span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void phourApi.openInOs(diagInfo.logDir)}
+              >
+                <FolderOpen size={13} />
+                <span>Open Logs Folder</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const summary = `Phour Desktop v${diagInfo.appVersion} (${diagInfo.os}/${diagInfo.arch})\nLog: ${diagInfo.logFile}`
+                  void navigator.clipboard.writeText(summary).then(() => {
+                    setDiagCopied(true)
+                    window.setTimeout(() => setDiagCopied(false), 1800)
+                  })
+                }}
+              >
+                {diagCopied ? <Check size={13} /> : <Copy size={13} />}
+                <span>{diagCopied ? 'Copied!' : 'Copy Info'}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
       <ConfirmDialog
         open={Boolean(pendingRemoveProfile)}
         title={`Remove "${pendingRemoveProfile?.name ?? ''}" from Phour?`}

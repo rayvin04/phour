@@ -2,6 +2,13 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.1.2] — Local Files Explorer, Spatial Canvas Images, Sticky Fix & Security Hardening
+- **Redesigned Local Files Explorer:** Antigravity-style Side Preview pane + Expandable Full-Size modal (`Maximize2` / double-click), List / Medium Tiles / Large Image Preview Grid views, Back/Forward/Up/Refresh + clickable Breadcrumbs, instant Filter & Sort, and native inline previews for PDFs (`Blob` URL up to 25 MB), images/SVGs, `.docx`, Markdown, code/text, audio, and video.
+- **Spatial Canvas Image Cards:** Add images via file picker, `Ctrl+V` clipboard paste, or drag-and-drop (safely copied into `.phour/canvas-assets/` and included in `.zip` backups).
+- **Windows WebView2 Sticky & Widget Deadlock Fix:** Spawned all floating windows (`sticky-*`, `widget-*`) asynchronously off the main Win32 UI thread using plain `index.html` + `initialization_script`, saved stickies as `.txt`, and synced Light/Dark theme + Accent changes live across open floating windows.
+- **Layout, Motion & Visual Polish:** Collapsible sidebar toggle (button + `Ctrl+B`), full-width left-to-right workspace layout, smooth crossfade cover & spring icon transitions, crisp white icons on dark covers, and color-coded file extension pills (`.md`, `.txt`, `.docx`, `.pdf`, code/data, images).
+- **Security Hardening, Automated Tests & Local Diagnostics:** Enabled strict Tauri v2 & Mobile CSP, split least-privilege floating window capabilities, added Rust filesystem path/write guards, added 18 automated tests (`cargo test` + `Vitest` + Web sync security tests), fixed `notes_index` `UNIQUE` constraint on trashed note restore, and added zero-PII rotating local logs (`Diagnostics & Local Logs` in Settings).
+
 ## [1.1.1] — Full-Codebase Bug Audit & Reliability Release
 - **Mobile ↔ Phour Web Sync & CORS:** Aligned Mobile `pull`/`push` payload contracts (`remoteId`, `localId`, active-workspace scoping) and added CORS + `OPTIONS` preflight support on `phour-web` sync routes.
 - **Wall-Clock Focus Timers & Persistence:** Upgraded Desktop (`FocusView`, `FocusWidgetSurface`) and Mobile Focus timers to wall-clock timing with StrictMode-safe single completion, and lifted Desktop's active Focus timer into `App.tsx` so switching tabs never cancels a running session.

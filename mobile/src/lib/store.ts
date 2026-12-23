@@ -1,4 +1,4 @@
-import type { MobileAppState } from '@/types'
+import type { MobileAppState } from '../types'
 
 const STORAGE_KEY = 'phour_mobile_v2_state'
 

@@ -642,6 +642,24 @@ export const phourApi = {
     if (isTauriRuntime()) await invoke('close_current_window')
     else window.close()
   },
+  async getDiagnosticsInfo(): Promise<{
+    appVersion: string
+    os: string
+    arch: string
+    logDir: string
+    logFile: string
+    logSizeBytes: number
+  }> {
+    if (isTauriRuntime()) return invoke('get_diagnostics_info')
+    return {
+      appVersion: '1.1.2',
+      os: 'browser-preview',
+      arch: 'web',
+      logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',
+      logFile: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs\\phour.log',
+      logSizeBytes: 0,
+    }
+  },
   async getMcpServerInfo(): Promise<{ binaryPath: string; exists: boolean; configJson: string }> {
     if (isTauriRuntime()) return invoke('get_mcp_server_info')
     const samplePath = 'C:\\Program Files\\Phour\\phour-mcp.exe'
