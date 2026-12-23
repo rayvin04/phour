@@ -177,6 +177,8 @@ export function TasksView({
           {task.dueDate && (
             <span
               style={{
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
                 color:
                   !task.completed && task.dueDate < today
                     ? 'var(--rose)'

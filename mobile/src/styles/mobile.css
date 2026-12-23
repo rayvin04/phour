@@ -171,7 +171,7 @@ body,
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 14px 16px 104px;
+  padding: 14px 16px 140px;
   display: flex;
   flex-direction: column;
   gap: 14px;

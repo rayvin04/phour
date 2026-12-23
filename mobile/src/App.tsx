@@ -589,7 +589,8 @@ export function App() {
                         <span className="m-pill">{totalFocusMins}m logged</span>
                       </div>
                       <div className="m-pixel-clock">
-                        {String(focusMins).padStart(2, '0')}:00
+                        {String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:
+                        {String(secondsLeft % 60).padStart(2, '0')}
                       </div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         {[15, 25, 45].map((mVal) => (
@@ -597,10 +598,12 @@ export function App() {
                             key={mVal}
                             type="button"
                             className="m-btn"
+                            disabled={focusRunning}
                             style={{
                               minHeight: 36,
                               padding: '0 14px',
                               fontSize: 12.5,
+                              opacity: focusRunning ? 0.55 : 1,
                               ...(focusMins === mVal
                                 ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)' }
                                 : {}),
@@ -619,13 +622,15 @@ export function App() {
                         className="m-btn m-btn-primary"
                         style={{ width: '100%' }}
                         onClick={() => {
-                          if (soundOn) playChime('start')
-                          setFocusRunning(true)
+                          if (!focusRunning) {
+                            if (soundOn) playChime('start')
+                            setFocusRunning(true)
+                          }
                           setTab('focus')
                         }}
                       >
                         <Play size={15} />
-                        <span>Start focus</span>
+                        <span>{focusRunning ? 'In focus · Open timer' : 'Start focus'}</span>
                       </button>
                     </div>
 
