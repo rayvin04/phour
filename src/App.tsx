@@ -1,3 +1,4 @@
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CommandPalette } from '@/components/CommandPalette'
@@ -7,7 +8,7 @@ import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
 import { playChime } from '@/lib/focus-audio'
-import { phourApi } from '@/lib/phour-bridge'
+import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
 import { FocusWidgetSurface } from '@/surfaces/FocusWidgetSurface'
 import { HabitsWidgetSurface } from '@/surfaces/HabitsWidgetSurface'
@@ -42,14 +43,31 @@ const WorkspaceCoverModal = lazy(() =>
 )
 
 export function App() {
-  // Prefer Tauri initialization_script surface payload (bulletproof in Windows WebView2 production),
-  // falling back to hash/query params for browser preview.
+  // Prefer Tauri initialization_script surface payload, falling back to hash/query params,
+  // and finally to the native Tauri window label so floating windows can never misroute.
   const injected = (window as Window & { __PHOUR_SURFACE__?: { surface?: string; noteId?: string } }).__PHOUR_SURFACE__
   const hashRaw = window.location.hash.replace(/^#/, '')
   const hashParams = new URLSearchParams(hashRaw)
   const searchParams = new URLSearchParams(window.location.search)
-  const surface = injected?.surface ?? hashParams.get('surface') ?? searchParams.get('surface')
-  const surfaceNoteId = injected?.noteId ?? hashParams.get('noteId') ?? searchParams.get('noteId')
+
+  let labelSurface: string | null = null
+  let labelNoteId: string | null = null
+  if (isTauriRuntime()) {
+    try {
+      const label = getCurrentWindow().label
+      if (label.startsWith('sticky-')) {
+        labelSurface = 'sticky'
+        labelNoteId = label.slice('sticky-'.length)
+      } else if (label === 'widget-todo' || label === 'widget-habits' || label === 'widget-focus') {
+        labelSurface = label
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const surface = injected?.surface ?? hashParams.get('surface') ?? searchParams.get('surface') ?? labelSurface
+  const surfaceNoteId = injected?.noteId ?? hashParams.get('noteId') ?? searchParams.get('noteId') ?? labelNoteId
 
   const [settings, setSettings] = useState<AppSettings>({
     theme: 'dark',

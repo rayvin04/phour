@@ -300,7 +300,7 @@ fn export_workspace_backup_zip(
 }
 
 #[tauri::command]
-fn close_current_window(window: tauri::WebviewWindow) {
+async fn close_current_window(window: tauri::WebviewWindow) {
     if window.label() == "main" {
         let _ = window.close();
     } else {
@@ -650,33 +650,42 @@ fn remove_opened_file(app: AppHandle, state: State<AppState>, path: String) -> R
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-fn open_sticky_note(
+async fn open_sticky_note(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     note_id: Option<String>,
 ) -> Result<NoteItem, String> {
     let vault = active_vault_path(&state)?;
-    let conn = storage::open_profile_db(&vault)?;
-
-    let note = match note_id {
-        Some(id) => storage::get_note(&conn, &id)?,
-        None => storage::create_note(
-            &conn,
-            &vault,
-            CreateNoteInput {
-                title: "Quick Note".to_string(),
-                content: Some(String::new()),
-                extension: Some("md".to_string()),
-                color: Some("amber".to_string()),
-                folder: Some(String::new()),
-                pinned: Some(false),
-                is_sticky: Some(true),
-            },
-        )?,
+    let (note, saved) = {
+        let conn = storage::open_profile_db(&vault)?;
+        let note = match note_id {
+            Some(id) => storage::get_note(&conn, &id)?,
+            None => storage::create_note(
+                &conn,
+                &vault,
+                CreateNoteInput {
+                    title: "Quick Note".to_string(),
+                    content: Some(String::new()),
+                    extension: Some("txt".to_string()),
+                    color: Some("amber".to_string()),
+                    folder: Some(String::new()),
+                    pinned: Some(false),
+                    is_sticky: Some(true),
+                },
+            )?,
+        };
+        let saved = storage::get_sticky_state(&conn, &note.id)?;
+        (note, saved)
     };
 
-    let saved = storage::get_sticky_state(&conn, &note.id)?;
-    widgets::open_sticky_window(&app, &note.id, saved)?;
+    let app_for_win = app.clone();
+    let note_id_for_win = note.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        widgets::open_sticky_window(&app_for_win, &note_id_for_win, saved)
+    })
+    .await
+    .map_err(|e| format!("Failed spawning sticky window: {}", e))??;
+
     widgets::broadcast_data_change(&app, "notes");
     Ok(note)
 }
@@ -692,8 +701,10 @@ fn save_sticky_window_state(
 }
 
 #[tauri::command]
-fn toggle_widget(app: AppHandle, kind: String) -> Result<bool, String> {
-    widgets::toggle_desktop_widget(&app, &kind)
+async fn toggle_widget(app: AppHandle, kind: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || widgets::toggle_desktop_widget(&app, &kind))
+        .await
+        .map_err(|e| format!("Failed spawning widget window: {}", e))?
 }
 
 #[tauri::command]
@@ -874,16 +885,28 @@ pub fn run() {
                         }
                     }
                     "new_sticky" => {
-                        let _ = spawn_quick_sticky(app);
+                        let app_c = app.clone();
+                        std::thread::spawn(move || {
+                            let _ = spawn_quick_sticky(&app_c);
+                        });
                     }
                     "toggle_todo" => {
-                        let _ = widgets::toggle_desktop_widget(app, "todo");
+                        let app_c = app.clone();
+                        std::thread::spawn(move || {
+                            let _ = widgets::toggle_desktop_widget(&app_c, "todo");
+                        });
                     }
                     "toggle_habits" => {
-                        let _ = widgets::toggle_desktop_widget(app, "habits");
+                        let app_c = app.clone();
+                        std::thread::spawn(move || {
+                            let _ = widgets::toggle_desktop_widget(&app_c, "habits");
+                        });
                     }
                     "toggle_focus" => {
-                        let _ = widgets::toggle_desktop_widget(app, "focus");
+                        let app_c = app.clone();
+                        std::thread::spawn(move || {
+                            let _ = widgets::toggle_desktop_widget(&app_c, "focus");
+                        });
                     }
                     "close_floating" => {
                         let _ = widgets::close_all_floating_windows(app);
@@ -919,7 +942,10 @@ pub fn run() {
             let app_for_shortcut = app.handle().clone();
             let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _s, event| {
                 if event.state() == ShortcutState::Pressed {
-                    let _ = spawn_quick_sticky(&app_for_shortcut);
+                    let app_c = app_for_shortcut.clone();
+                    std::thread::spawn(move || {
+                        let _ = spawn_quick_sticky(&app_c);
+                    });
                 }
             });
 
@@ -1044,7 +1070,7 @@ fn spawn_quick_sticky(app: &AppHandle) -> Result<(), String> {
         CreateNoteInput {
             title: "Quick Note".to_string(),
             content: Some(String::new()),
-            extension: Some("md".to_string()),
+            extension: Some("txt".to_string()),
             color: Some("amber".to_string()),
             folder: Some(String::new()),
             pinned: Some(false),

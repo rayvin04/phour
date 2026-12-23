@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
+import { formatExtLabel, getFileBadgeClass } from '@/lib/file-badges'
 import { phourApi } from '@/lib/phour-bridge'
 import type { DocxDocument, FsEntry, MountedFolder, Profile } from '@/types/phour'
 
@@ -367,12 +368,8 @@ export function FilesView({
                     {entry.name}
                   </span>
                   {!entry.isDir && (
-                    <span className="pill">
-                      {entry.readableDocx
-                        ? 'Read .docx'
-                        : entry.editableInPhour
-                          ? `Edit .${entry.extension}`
-                          : entry.extension || 'file'}
+                    <span className={getFileBadgeClass(entry.extension)}>
+                      {formatExtLabel(entry.extension)}
                     </span>
                   )}
                 </button>

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
+import { extFromFileName, formatExtLabel, getFileBadgeClass } from '@/lib/file-badges'
 import { countWords, parseMarkdownBlocks, tokenizeInline } from '@/lib/markdown'
 import { phourApi } from '@/lib/phour-bridge'
 import type { DocxDocument, NoteItem, OpenedFile, Profile } from '@/types/phour'
@@ -359,7 +360,12 @@ export function NotesView({
                 {n.excerpt}
               </p>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-                <span>{n.folder || `.${n.extension}`}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className={getFileBadgeClass(n.extension)}>
+                    {formatExtLabel(n.extension)}
+                  </span>
+                  {n.folder && <span>{n.folder}</span>}
+                </div>
                 <span>{countWords(n.content)} words</span>
               </div>
             </button>
@@ -407,8 +413,8 @@ export function NotesView({
                       {n.pinned && '• '}
                       {n.title}
                     </span>
-                    <span className="pill" style={{ fontSize: 10.5, padding: '1px 6px', fontWeight: 500 }}>
-                      {n.isSticky ? 'sticky' : `.${n.extension}`}
+                    <span className={getFileBadgeClass(n.extension)}>
+                      {formatExtLabel(n.extension)}
                     </span>
                   </div>
                   <span
@@ -441,10 +447,15 @@ export function NotesView({
                         style={{ flex: 1, minWidth: 0, padding: '7px 8px' }}
                         onClick={() => void openPcFileByPath(f.path)}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <FileText size={13} style={{ color: f.kind === 'docx' ? 'var(--cyan)' : 'var(--orchid)', flexShrink: 0 }} />
-                          <span style={{ fontSize: 12.5, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {f.name}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, width: '100%' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                            <FileText size={13} style={{ color: f.kind === 'docx' ? 'var(--cyan)' : 'var(--orchid)', flexShrink: 0 }} />
+                            <span style={{ fontSize: 12.5, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {f.name}
+                            </span>
+                          </div>
+                          <span className={getFileBadgeClass(extFromFileName(f.name) || f.kind)}>
+                            {formatExtLabel(extFromFileName(f.name) || f.kind)}
                           </span>
                         </div>
                       </button>

@@ -353,6 +353,89 @@ html[data-theme='dark'] .ws-icon-img,
   }
 }
 
+/* Color-coded file extension pills (.md, .txt, .docx, .pdf, data, images) */
+.file-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.file-pill-md {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(139, 92, 246, 0.36);
+}
+html[data-theme='light'] .file-pill-md {
+  color: #5b3fd4;
+  background: rgba(113, 84, 216, 0.12);
+  border-color: rgba(113, 84, 216, 0.28);
+}
+
+.file-pill-txt {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.15);
+  border-color: rgba(52, 211, 153, 0.34);
+}
+html[data-theme='light'] .file-pill-txt {
+  color: #0f7a53;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.file-pill-docx {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.36);
+}
+html[data-theme='light'] .file-pill-docx {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(14, 165, 233, 0.3);
+}
+
+.file-pill-pdf {
+  color: #fda4af;
+  background: rgba(251, 113, 133, 0.16);
+  border-color: rgba(251, 113, 133, 0.36);
+}
+html[data-theme='light'] .file-pill-pdf {
+  color: #be123c;
+  background: rgba(244, 63, 94, 0.11);
+  border-color: rgba(244, 63, 94, 0.28);
+}
+
+.file-pill-data {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.15);
+  border-color: rgba(251, 191, 36, 0.34);
+}
+html[data-theme='light'] .file-pill-data {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.file-pill-img {
+  color: #f0abfc;
+  background: rgba(232, 121, 249, 0.15);
+  border-color: rgba(232, 121, 249, 0.34);
+}
+html[data-theme='light'] .file-pill-img {
+  color: #a21caf;
+  background: rgba(217, 70, 239, 0.11);
+  border-color: rgba(217, 70, 239, 0.28);
+}
+
+.file-pill-other {
+  color: var(--text-secondary);
+  background: var(--bg-input);
+  border-color: var(--border-subtle);
+}
+
 .hero-banner.has-cover .pixel-heading {
   color: #ffffff;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.42);
