@@ -162,7 +162,7 @@ fn create_canvas_card(
 ) -> Result<CanvasCard, String> {
     let vault = active_vault_path(&state)?;
     let conn = storage::open_profile_db(&vault)?;
-    let card = storage::create_canvas_card(&conn, input)?;
+    let card = storage::create_canvas_card(&conn, &vault, input)?;
     widgets::broadcast_data_change(&app, "canvas");
     Ok(card)
 }
@@ -175,7 +175,7 @@ fn update_canvas_card(
 ) -> Result<CanvasCard, String> {
     let vault = active_vault_path(&state)?;
     let conn = storage::open_profile_db(&vault)?;
-    let card = storage::update_canvas_card(&conn, input)?;
+    let card = storage::update_canvas_card(&conn, &vault, input)?;
     widgets::broadcast_data_change(&app, "canvas");
     Ok(card)
 }

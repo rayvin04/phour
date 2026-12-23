@@ -229,6 +229,7 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
             y REAL NOT NULL DEFAULT 80,
             width REAL NOT NULL DEFAULT 260,
             height REAL NOT NULL DEFAULT 180,
+            image_path TEXT,
             updated_at TEXT NOT NULL
         );
 
@@ -242,9 +243,10 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
         ",
     )
     .map_err(|e| format!("Failed migrating SQLite schema: {}", e))?;
-    // Safe additive migrations for existing local v0.1 databases
+    // Safe additive migrations for existing local databases
     let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN folder TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
+    let _ = conn.execute("ALTER TABLE canvas_cards ADD COLUMN image_path TEXT", []);
     Ok(conn)
 }
 
@@ -1768,10 +1770,86 @@ pub fn remove_opened_file(conn: &Connection, path: &str) -> Result<(), String> {
 // Offline Spatial Canvas CRUD
 // ---------------------------------------------------------------------------
 
+fn decode_base64_bytes(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
+            _ => return Err("Invalid base64 image payload".to_string()),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn save_canvas_image_to_vault(
+    vault_path: &Path,
+    source_image_path: Option<&str>,
+    image_data_url: Option<&str>,
+) -> Result<Option<String>, String> {
+    let assets_dir = vault_path.join(".phour").join("canvas-assets");
+
+    if let Some(src) = source_image_path {
+        let src_path = Path::new(src);
+        if !src_path.is_file() {
+            return Err("Selected image file does not exist".to_string());
+        }
+        fs::create_dir_all(&assets_dir).map_err(|e| e.to_string())?;
+        let ext = src_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"))
+            .unwrap_or_else(|| "png".to_string());
+        let dest = assets_dir.join(format!("{}.{}", Uuid::new_v4(), ext));
+        fs::copy(src_path, &dest).map_err(|e| format!("Failed copying image into vault: {}", e))?;
+        return Ok(Some(dest.to_string_lossy().to_string()));
+    }
+
+    if let Some(data_url) = image_data_url {
+        let (header, payload) = data_url
+            .split_once(',')
+            .ok_or_else(|| "Invalid image data URL".to_string())?;
+        let ext = if header.contains("image/jpeg") || header.contains("image/jpg") {
+            "jpg"
+        } else if header.contains("image/webp") {
+            "webp"
+        } else if header.contains("image/gif") {
+            "gif"
+        } else if header.contains("image/svg") {
+            "svg"
+        } else {
+            "png"
+        };
+        let bytes = decode_base64_bytes(payload)?;
+        if bytes.is_empty() {
+            return Err("Empty image payload".to_string());
+        }
+        fs::create_dir_all(&assets_dir).map_err(|e| e.to_string())?;
+        let dest = assets_dir.join(format!("{}.{}", Uuid::new_v4(), ext));
+        fs::write(&dest, bytes).map_err(|e| format!("Failed writing canvas image: {}", e))?;
+        return Ok(Some(dest.to_string_lossy().to_string()));
+    }
+
+    Ok(None)
+}
+
 pub fn list_canvas_cards(conn: &Connection) -> Result<Vec<CanvasCard>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, content, color, x, y, width, height, updated_at
+            "SELECT id, title, content, color, x, y, width, height, image_path, updated_at
              FROM canvas_cards ORDER BY updated_at ASC",
         )
         .map_err(|e| e.to_string())?;
@@ -1786,7 +1864,8 @@ pub fn list_canvas_cards(conn: &Connection) -> Result<Vec<CanvasCard>, String> {
                 y: r.get(5)?,
                 width: r.get(6)?,
                 height: r.get(7)?,
-                updated_at: r.get(8)?,
+                image_path: r.get(8)?,
+                updated_at: r.get(9)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -1799,24 +1878,37 @@ pub fn list_canvas_cards(conn: &Connection) -> Result<Vec<CanvasCard>, String> {
 
 pub fn create_canvas_card(
     conn: &Connection,
+    vault_path: &Path,
     input: CreateCanvasCardInput,
 ) -> Result<CanvasCard, String> {
     let id = Uuid::new_v4().to_string();
     let now = now_iso();
+    let saved_image = save_canvas_image_to_vault(
+        vault_path,
+        input.source_image_path.as_deref(),
+        input.image_data_url.as_deref(),
+    )?;
     let card = CanvasCard {
         id: id.clone(),
-        title: input.title.unwrap_or_else(|| "New card".to_string()),
+        title: input.title.unwrap_or_else(|| {
+            if saved_image.is_some() {
+                "Image".to_string()
+            } else {
+                "New card".to_string()
+            }
+        }),
         content: input.content.unwrap_or_default(),
         color: input.color.unwrap_or_else(|| "default".to_string()),
         x: input.x,
         y: input.y,
-        width: input.width.unwrap_or(260.0),
-        height: input.height.unwrap_or(180.0),
+        width: input.width.unwrap_or(if saved_image.is_some() { 312.0 } else { 260.0 }),
+        height: input.height.unwrap_or(if saved_image.is_some() { 264.0 } else { 180.0 }),
+        image_path: saved_image,
         updated_at: now.clone(),
     };
     conn.execute(
-        "INSERT INTO canvas_cards (id, title, content, color, x, y, width, height, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO canvas_cards (id, title, content, color, x, y, width, height, image_path, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             card.id,
             card.title,
@@ -1826,6 +1918,7 @@ pub fn create_canvas_card(
             card.y,
             card.width,
             card.height,
+            card.image_path,
             card.updated_at
         ],
     )
@@ -1835,11 +1928,12 @@ pub fn create_canvas_card(
 
 pub fn update_canvas_card(
     conn: &Connection,
+    vault_path: &Path,
     input: UpdateCanvasCardInput,
 ) -> Result<CanvasCard, String> {
     let existing = conn
         .query_row(
-            "SELECT id, title, content, color, x, y, width, height, updated_at
+            "SELECT id, title, content, color, x, y, width, height, image_path, updated_at
              FROM canvas_cards WHERE id = ?1",
             params![input.id],
             |r| {
@@ -1852,13 +1946,20 @@ pub fn update_canvas_card(
                     y: r.get(5)?,
                     width: r.get(6)?,
                     height: r.get(7)?,
-                    updated_at: r.get(8)?,
+                    image_path: r.get(8)?,
+                    updated_at: r.get(9)?,
                 })
             },
         )
         .optional()
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "Canvas card not found".to_string())?;
+
+    let replaced_image = save_canvas_image_to_vault(
+        vault_path,
+        input.source_image_path.as_deref(),
+        input.image_data_url.as_deref(),
+    )?;
 
     let updated = CanvasCard {
         id: existing.id,
@@ -1869,11 +1970,12 @@ pub fn update_canvas_card(
         y: input.y.unwrap_or(existing.y),
         width: input.width.unwrap_or(existing.width),
         height: input.height.unwrap_or(existing.height),
+        image_path: replaced_image.or(existing.image_path),
         updated_at: now_iso(),
     };
     conn.execute(
         "UPDATE canvas_cards
-         SET title = ?2, content = ?3, color = ?4, x = ?5, y = ?6, width = ?7, height = ?8, updated_at = ?9
+         SET title = ?2, content = ?3, color = ?4, x = ?5, y = ?6, width = ?7, height = ?8, image_path = ?9, updated_at = ?10
          WHERE id = ?1",
         params![
             updated.id,
@@ -1884,6 +1986,7 @@ pub fn update_canvas_card(
             updated.y,
             updated.width,
             updated.height,
+            updated.image_path,
             updated.updated_at
         ],
     )

@@ -293,6 +293,7 @@ pub struct CanvasCard {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    pub image_path: Option<String>,
     pub updated_at: String,
 }
 
@@ -306,6 +307,8 @@ pub struct CreateCanvasCardInput {
     pub y: f64,
     pub width: Option<f64>,
     pub height: Option<f64>,
+    pub source_image_path: Option<String>,
+    pub image_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -319,6 +322,8 @@ pub struct UpdateCanvasCardInput {
     pub y: Option<f64>,
     pub width: Option<f64>,
     pub height: Option<f64>,
+    pub source_image_path: Option<String>,
+    pub image_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

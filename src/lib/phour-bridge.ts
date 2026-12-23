@@ -738,18 +738,21 @@ export const phourApi = {
     y: number
     width?: number
     height?: number
+    sourceImagePath?: string
+    imageDataUrl?: string
   }): Promise<CanvasCard> {
     if (isTauriRuntime()) return invoke('create_canvas_card', { input })
     const db = readPreviewDb()
     const card: CanvasCard = {
       id: crypto.randomUUID(),
-      title: input.title ?? 'New card',
+      title: input.title ?? (input.imageDataUrl || input.sourceImagePath ? 'Image' : 'New card'),
       content: input.content ?? '',
       color: input.color ?? 'default',
       x: input.x,
       y: input.y,
-      width: input.width ?? 260,
-      height: input.height ?? 180,
+      width: input.width ?? (input.imageDataUrl || input.sourceImagePath ? 312 : 260),
+      height: input.height ?? (input.imageDataUrl || input.sourceImagePath ? 264 : 180),
+      imagePath: input.imageDataUrl ?? input.sourceImagePath ?? null,
       updatedAt: new Date().toISOString(),
     }
     db.canvasCards = [...(db.canvasCards ?? []), card]
@@ -765,6 +768,8 @@ export const phourApi = {
     y?: number
     width?: number
     height?: number
+    sourceImagePath?: string
+    imageDataUrl?: string
   }): Promise<CanvasCard> {
     if (isTauriRuntime()) return invoke('update_canvas_card', { input })
     const db = readPreviewDb()
@@ -774,6 +779,7 @@ export const phourApi = {
     const updated: CanvasCard = {
       ...list[idx],
       ...input,
+      imagePath: input.imageDataUrl ?? input.sourceImagePath ?? list[idx].imagePath ?? null,
       updatedAt: new Date().toISOString(),
     }
     list[idx] = updated

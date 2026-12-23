@@ -1,7 +1,7 @@
-import { Grid3x3, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Grid3x3, ImagePlus, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { phourApi } from '@/lib/phour-bridge'
+import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import type { CanvasCard } from '@/types/phour'
 
 interface CanvasViewProps {
@@ -32,7 +32,10 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     Record<string, { x: number; y: number; width: number; height: number }>
   >({})
   const [draftEdits, setDraftEdits] = useState<Record<string, { title?: string; content?: string }>>({})
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
+  const [dragOverBoard, setDragOverBoard] = useState(false)
   const boardRef = useRef<HTMLDivElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
     | {
@@ -57,6 +60,108 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
       }
     | null
   >(null)
+
+  // Load local image previews for canvas image cards
+  useEffect(() => {
+    let cancelled = false
+    for (const card of cards) {
+      const path = card.imagePath
+      if (!path) continue
+      if (path.startsWith('data:')) {
+        if (imageUrls[path] !== path) {
+          setImageUrls((prev) => ({ ...prev, [path]: path }))
+        }
+        continue
+      }
+      if (imageUrls[path]) continue
+      void phourApi
+        .readFileDataUrl(path)
+        .then((url) => {
+          if (!cancelled) {
+            setImageUrls((prev) => ({ ...prev, [path]: url }))
+          }
+        })
+        .catch(() => {})
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [cards, imageUrls])
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result ?? ''))
+      reader.onerror = () => reject(new Error('Failed reading image file'))
+      reader.readAsDataURL(file)
+    })
+
+  const createImageCardFromDataUrl = useCallback(
+    async (dataUrl: string, title = 'Image', worldPos?: { x: number; y: number }) => {
+      const offset = (cards.length % 6) * GRID_SIZE
+      const worldX = worldPos ? worldPos.x : (-pan.x + 96 + offset) / zoom
+      const worldY = worldPos ? worldPos.y : (-pan.y + 96 + offset) / zoom
+      await phourApi.createCanvasCard({
+        title,
+        content: '',
+        color: 'default',
+        x: Math.max(GRID_SIZE, maybeSnap(worldX, snapToGrid)),
+        y: Math.max(GRID_SIZE, maybeSnap(worldY, snapToGrid)),
+        width: 312,
+        height: 264,
+        imageDataUrl: dataUrl,
+      })
+      await onCardsChanged()
+    },
+    [cards.length, onCardsChanged, pan.x, pan.y, snapToGrid, zoom],
+  )
+
+  const handleAddImage = async () => {
+    if (isTauriRuntime()) {
+      const picked = await phourApi.pickImageDialog()
+      if (!picked) return
+      const name = picked.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Image'
+      const offset = (cards.length % 6) * GRID_SIZE
+      const worldX = (-pan.x + 96 + offset) / zoom
+      const worldY = (-pan.y + 96 + offset) / zoom
+      await phourApi.createCanvasCard({
+        title: name,
+        content: '',
+        color: 'default',
+        x: Math.max(GRID_SIZE, maybeSnap(worldX, snapToGrid)),
+        y: Math.max(GRID_SIZE, maybeSnap(worldY, snapToGrid)),
+        width: 312,
+        height: 264,
+        sourceImagePath: picked,
+      })
+      await onCardsChanged()
+    } else {
+      fileInputRef.current?.click()
+    }
+  }
+
+  // Paste screenshots or images directly onto the canvas with Ctrl+V
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const tag = (document.activeElement as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      const items = e.clipboardData?.items
+      if (!items) return
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (!file) continue
+          e.preventDefault()
+          void readFileAsDataUrl(file).then((url) =>
+            createImageCardFromDataUrl(url, file.name ? file.name.replace(/\.[^.]+$/, '') : 'Pasted image'),
+          )
+          break
+        }
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [createImageCardFromDataUrl])
 
   const handleAddCardAt = async (worldX: number, worldY: number) => {
     await phourApi.createCanvasCard({
@@ -257,10 +362,28 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
             <RotateCcw size={13} />
             <span>Reset</span>
           </button>
+          <button type="button" className="btn btn-sm" onClick={() => void handleAddImage()}>
+            <ImagePlus size={14} />
+            <span>Add image</span>
+          </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddCard()}>
             <Plus size={14} />
             <span>Add card</span>
           </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              void readFileAsDataUrl(file).then((url) =>
+                createImageCardFromDataUrl(url, file.name.replace(/\.[^.]+$/, '') || 'Image'),
+              )
+            }}
+          />
         </div>
       </div>
 
@@ -276,8 +399,34 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
         }}
         onDoubleClick={onBoardDoubleClick}
         onWheel={onBoardWheel}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            setDragOverBoard(true)
+          }
+        }}
+        onDragLeave={() => setDragOverBoard(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDragOverBoard(false)
+          const rect = boardRef.current?.getBoundingClientRect()
+          const dropWorld = rect
+            ? {
+                x: (e.clientX - rect.left - pan.x) / zoom - 140,
+                y: (e.clientY - rect.top - pan.y) / zoom - 110,
+              }
+            : undefined
+          const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'))
+          for (const file of files) {
+            void readFileAsDataUrl(file).then((url) =>
+              createImageCardFromDataUrl(url, file.name.replace(/\.[^.]+$/, '') || 'Image', dropWorld),
+            )
+          }
+        }}
         style={{
           backgroundPosition: `${pan.x}px ${pan.y}px`,
+          outline: dragOverBoard ? '2px dashed var(--accent)' : undefined,
+          outlineOffset: dragOverBoard ? -6 : undefined,
         }}
       >
         <div
@@ -369,7 +518,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                 <input
                   className="canvas-card-title"
                   value={titleVal}
-                  placeholder="Card title"
+                  placeholder={card.imagePath ? 'Image caption' : 'Card title'}
                   onChange={(e) =>
                     setDraftEdits((prev) => ({
                       ...prev,
@@ -378,18 +527,51 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                   }
                   onBlur={() => void flushCardEdit(card)}
                 />
-                <textarea
-                  className="canvas-card-body"
-                  value={contentVal}
-                  placeholder="Write thoughts, links, or quick sketches..."
-                  onChange={(e) =>
-                    setDraftEdits((prev) => ({
-                      ...prev,
-                      [card.id]: { ...prev[card.id], content: e.target.value },
-                    }))
-                  }
-                  onBlur={() => void flushCardEdit(card)}
-                />
+                {card.imagePath ? (
+                  <div
+                    style={{
+                      flex: 1,
+                      minHeight: 0,
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {imageUrls[card.imagePath] ? (
+                      <img
+                        src={imageUrls[card.imagePath]}
+                        alt={titleVal || 'Canvas image'}
+                        draggable={false}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'contain',
+                          display: 'block',
+                          userSelect: 'none',
+                        }}
+                      />
+                    ) : (
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Loading image...</span>
+                    )}
+                  </div>
+                ) : (
+                  <textarea
+                    className="canvas-card-body"
+                    value={contentVal}
+                    placeholder="Write thoughts, links, or quick sketches..."
+                    onChange={(e) =>
+                      setDraftEdits((prev) => ({
+                        ...prev,
+                        [card.id]: { ...prev[card.id], content: e.target.value },
+                      }))
+                    }
+                    onBlur={() => void flushCardEdit(card)}
+                  />
+                )}
 
                 {/* Bottom-right resize grip */}
                 <div
@@ -445,13 +627,19 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
             <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
               Your offline spatial canvas
             </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 360, textWrap: 'pretty' }}>
-              Double-click anywhere on the grid to drop a card, drag corners to resize, pan by dragging empty space, or hold Ctrl + scroll to zoom.
+            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 380, textWrap: 'pretty' }}>
+              Double-click anywhere on the grid to drop a card, paste (`Ctrl+V`) or drag images onto the board, drag corners to resize, or hold Ctrl + scroll to zoom.
             </div>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddCard()}>
-              <Plus size={14} />
-              <span>Add your first card</span>
-            </button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={() => void handleAddImage()}>
+                <ImagePlus size={14} />
+                <span>Add image</span>
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddCard()}>
+                <Plus size={14} />
+                <span>Add your first card</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

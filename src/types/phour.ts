@@ -219,6 +219,7 @@ export interface CanvasCard {
   y: number
   width: number
   height: number
+  imagePath?: string | null
   updatedAt: string
 }
 
