@@ -1,5 +1,5 @@
 import { Check, Image as ImageIcon, Palette, RotateCcw, Smile, Sparkles, Upload, X } from 'lucide-react'
-import { m } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 import { useEffect, useState } from 'react'
 import {
   getProfileCoverStyle,
@@ -70,6 +70,13 @@ export function WorkspaceCoverModal({
 
   const { style: previewStyle, hasCustomBg } = getProfileCoverStyle(profile, customDataUrl)
   const previewIconAsset = getWorkspaceIconAsset(profile.iconPreset)
+  const previewCoverKey = customDataUrl
+    ? `img:${profile.coverImagePath ?? 'custom'}`
+    : profile.coverPreset
+      ? `preset:${profile.coverPreset}`
+      : profile.coverColor
+        ? `color:${profile.coverColor}`
+        : 'default'
 
   const applyIcon = async (iconPreset: string | null) => {
     setBusy(true)
@@ -216,25 +223,54 @@ export function WorkspaceCoverModal({
         {/* Live Preview */}
         <div
           className={`hero-banner ${hasCustomBg ? 'has-cover' : ''}`}
-          style={{ minHeight: 92, padding: '18px 20px', ...previewStyle }}
+          style={{ minHeight: 92, padding: '18px 20px' }}
         >
-          <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 12 }}>
-            {previewIconAsset && (
-              <img
-                src={previewIconAsset}
-                alt=""
-                width={32}
-                height={32}
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 8,
-                  padding: 4,
-                  background: hasCustomBg ? 'rgba(15, 20, 30, 0.45)' : 'var(--bg-surface)',
-                  border: hasCustomBg ? '1px solid rgba(255, 255, 255, 0.24)' : '1px solid var(--border-subtle)',
-                }}
+          <AnimatePresence initial={false}>
+            {hasCustomBg && (
+              <m.div
+                key={previewCoverKey}
+                className="hero-cover-layer"
+                style={previewStyle}
+                initial={{ opacity: 0, scale: 1.035 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
               />
             )}
+          </AnimatePresence>
+          <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <AnimatePresence mode="wait" initial={false}>
+              {previewIconAsset && (
+                <m.div
+                  key={profile.iconPreset ?? 'icon'}
+                  initial={{ opacity: 0, scale: 0.72, y: 4 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.78, y: -3 }}
+                  transition={{ type: 'spring', bounce: 0, duration: 0.24 }}
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 9,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    padding: 4,
+                    background: hasCustomBg ? 'rgba(15, 20, 30, 0.45)' : 'var(--bg-surface)',
+                    border: hasCustomBg ? '1px solid rgba(255, 255, 255, 0.24)' : '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <img
+                    src={previewIconAsset}
+                    alt=""
+                    width={24}
+                    height={24}
+                    className="ws-icon-img"
+                    style={{ width: 24, height: 24, objectFit: 'contain' }}
+                  />
+                </m.div>
+              )}
+            </AnimatePresence>
             <div>
               <div className="pixel-heading" style={{ fontSize: 14 }}>
                 Good morning
@@ -294,6 +330,15 @@ export function WorkspaceCoverModal({
           })}
         </div>
 
+        {/* Animated Tab Panel */}
+        <AnimatePresence mode="wait" initial={false}>
+          <m.div
+            key={tab}
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -3 }}
+            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+          >
         {/* Pixel Scenes */}
         {tab === 'pixel' && (
           <div
@@ -309,6 +354,7 @@ export function WorkspaceCoverModal({
                 <button
                   key={scene.id}
                   type="button"
+                  className="cover-option-btn"
                   disabled={busy}
                   onClick={() => void applyPreset(scene.id)}
                   style={{
@@ -361,6 +407,7 @@ export function WorkspaceCoverModal({
                 <button
                   key={grad.id}
                   type="button"
+                  className="cover-option-btn"
                   disabled={busy}
                   onClick={() => void applyPreset(grad.id)}
                   style={{
@@ -409,6 +456,7 @@ export function WorkspaceCoverModal({
                   <button
                     key={swatch.id}
                     type="button"
+                    className="cover-option-btn"
                     disabled={busy}
                     onClick={() => void applyPreset(swatch.id)}
                     style={{
@@ -533,6 +581,7 @@ export function WorkspaceCoverModal({
                   <button
                     key={ic.id}
                     type="button"
+                    className="cover-option-btn"
                     disabled={busy}
                     title={ic.name}
                     aria-label={`Set workspace icon ${ic.name}`}
@@ -548,7 +597,7 @@ export function WorkspaceCoverModal({
                       cursor: 'pointer',
                     }}
                   >
-                    <img src={ic.asset} alt={ic.name} width={26} height={26} style={{ width: 26, height: 26, objectFit: 'contain' }} />
+                    <img src={ic.asset} alt={ic.name} width={26} height={26} className="ws-icon-img" style={{ width: 26, height: 26, objectFit: 'contain' }} />
                   </button>
                 )
               })}
@@ -562,6 +611,8 @@ export function WorkspaceCoverModal({
             )}
           </div>
         )}
+          </m.div>
+        </AnimatePresence>
 
         {error && <div style={{ fontSize: 12.5, color: 'var(--rose)' }}>{error}</div>}
 

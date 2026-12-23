@@ -305,6 +305,14 @@
   gap: 16px;
 }
 
+.hero-cover-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
 .hero-banner.has-cover::before {
   content: '';
   position: absolute;
@@ -316,7 +324,33 @@
     rgba(11, 16, 24, 0.48) 100%
   );
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
+}
+
+/* Crisp icon contrast in dark mode and on dark/custom workspace covers */
+html[data-theme='dark'] .ws-icon-img,
+.hero-banner.has-cover .ws-icon-img {
+  filter: invert(1) brightness(1.15);
+}
+
+.cover-option-btn {
+  transition: transform 100ms ease-out, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cover-option-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.cover-option-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cover-option-btn,
+  .hero-cover-layer {
+    transition: opacity 150ms ease !important;
+    transform: none !important;
+  }
 }
 
 .hero-banner.has-cover .pixel-heading {

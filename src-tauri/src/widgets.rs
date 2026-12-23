@@ -1,5 +1,5 @@
 use crate::models::StickyWindowState;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{window::Color, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn broadcast_data_change(app: &AppHandle, domain: &str) {
     let _ = app.emit("phour://data-changed", domain);
@@ -24,12 +24,19 @@ pub fn open_sticky_window(
         None => (160.0, 140.0, 310.0, 340.0, true),
     };
 
-    let url = format!("index.html#surface=sticky&noteId={}", note_id);
-    WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+    let note_id_json = serde_json::to_string(note_id).unwrap_or_else(|_| "\"\"".to_string());
+    let init_script = format!(
+        "window.__PHOUR_SURFACE__ = {{ surface: \"sticky\", noteId: {} }};",
+        note_id_json
+    );
+
+    WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Phour Sticky")
         .inner_size(w, h)
         .min_inner_size(240.0, 210.0)
         .position(x, y)
+        .background_color(Color(11, 16, 24, 255))
+        .initialization_script(&init_script)
         .decorations(false)
         .shadow(true)
         .always_on_top(on_top)
@@ -44,11 +51,11 @@ pub fn open_sticky_window(
 }
 
 pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String> {
-    let (label, title, url, width, height, pos_x, pos_y) = match kind {
+    let (label, title, surface, width, height, pos_x, pos_y) = match kind {
         "todo" => (
             "widget-todo",
             "Phour — Today",
-            "index.html#surface=widget-todo",
+            "widget-todo",
             340.0,
             420.0,
             920.0,
@@ -57,7 +64,7 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
         "habits" => (
             "widget-habits",
             "Phour — Habits",
-            "index.html#surface=widget-habits",
+            "widget-habits",
             340.0,
             350.0,
             920.0,
@@ -66,7 +73,7 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
         "focus" => (
             "widget-focus",
             "Phour — Focus",
-            "index.html#surface=widget-focus",
+            "widget-focus",
             270.0,
             210.0,
             960.0,
@@ -89,11 +96,18 @@ pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String
         }
     }
 
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
+    let init_script = format!(
+        "window.__PHOUR_SURFACE__ = {{ surface: \"{}\" }};",
+        surface
+    );
+
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(width, height)
         .min_inner_size(if kind == "focus" { 240.0 } else { 280.0 }, if kind == "focus" { 180.0 } else { 260.0 })
         .position(pos_x, pos_y)
+        .background_color(Color(11, 16, 24, 255))
+        .initialization_script(&init_script)
         .decorations(false)
         .shadow(true)
         .always_on_top(true)

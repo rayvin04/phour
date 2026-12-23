@@ -46,8 +46,13 @@ export function StickySurface({ noteId }: { noteId: string }) {
   }, [noteId])
 
   const closeSafely = useCallback(async () => {
-    await flushSave()
-    await phourApi.closeWindow()
+    try {
+      await flushSave()
+    } catch {
+      // Never block closing a sticky note on save failure
+    } finally {
+      await phourApi.closeWindow()
+    }
   }, [flushSave])
 
   useEffect(() => {
@@ -106,14 +111,20 @@ export function StickySurface({ noteId }: { noteId: string }) {
     }
 
     const unsubs: (() => void)[] = []
-    void win.onMoved(persistBounds).then((fn) => {
-      if (disposed) fn()
-      else unsubs.push(fn)
-    })
-    void win.onResized(persistBounds).then((fn) => {
-      if (disposed) fn()
-      else unsubs.push(fn)
-    })
+    void win
+      .onMoved(persistBounds)
+      .then((fn) => {
+        if (disposed) fn()
+        else unsubs.push(fn)
+      })
+      .catch(() => {})
+    void win
+      .onResized(persistBounds)
+      .then((fn) => {
+        if (disposed) fn()
+        else unsubs.push(fn)
+      })
+      .catch(() => {})
 
     return () => {
       disposed = true

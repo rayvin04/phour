@@ -450,11 +450,32 @@ export function App() {
               onClick={() => setWsSheetOpen(true)}
               aria-label="Switch workspace"
             >
-              {wsIconAsset ? (
-                <img src={wsIconAsset} alt="" width={20} height={20} className="ws-icon-img" style={{ borderRadius: 6 }} />
-              ) : (
-                <span style={{ width: 10, height: 10, borderRadius: 3, background: 'var(--accent)' }} />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {wsIconAsset ? (
+                  <m.img
+                    key={`m-top-icon:${activeWs?.iconPreset}`}
+                    src={wsIconAsset}
+                    alt=""
+                    width={20}
+                    height={20}
+                    className="ws-icon-img"
+                    initial={{ opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.75 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.22 }}
+                    style={{ borderRadius: 6 }}
+                  />
+                ) : (
+                  <m.span
+                    key={`m-top-dot:${activeWs?.accentId ?? 'default'}`}
+                    initial={{ opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.75 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.22 }}
+                    style={{ width: 10, height: 10, borderRadius: 3, background: 'var(--accent)' }}
+                  />
+                )}
+              </AnimatePresence>
               <span>{activeWs?.name ?? 'Personal'}</span>
               <ChevronDown size={14} style={{ color: 'var(--text-muted)' }} />
             </button>
@@ -504,23 +525,52 @@ export function App() {
                 {/* HOME */}
                 {tab === 'home' && (
                   <>
-                    <div className={`mobile-hero ${hasCover ? 'has-cover' : ''}`} style={coverStyle}>
-                      <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: 11 }}>
-                        {wsIconAsset && (
-                          <img
-                            src={wsIconAsset}
-                            alt=""
-                            width={34}
-                            height={34}
-                            className="ws-icon-img"
-                            style={{
-                              borderRadius: 10,
-                              padding: 4,
-                              background: hasCover ? 'rgba(15, 20, 30, 0.45)' : 'var(--bg-input)',
-                              border: '1px solid rgba(255, 255, 255, 0.2)',
-                            }}
+                    <div className={`mobile-hero ${hasCover ? 'has-cover' : ''}`}>
+                      <AnimatePresence initial={false}>
+                        {hasCover && (
+                          <m.div
+                            key={`m-cover:${activeWs?.coverPreset ?? 'default'}`}
+                            className="mobile-cover-layer"
+                            style={coverStyle}
+                            initial={{ opacity: 0, scale: 1.035 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                           />
                         )}
+                      </AnimatePresence>
+                      <div style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 11 }}>
+                        <AnimatePresence mode="wait" initial={false}>
+                          {wsIconAsset && (
+                            <m.div
+                              key={`m-hero-icon:${activeWs?.iconPreset}`}
+                              initial={{ opacity: 0, scale: 0.72, y: 4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.78, y: -3 }}
+                              transition={{ type: 'spring', bounce: 0, duration: 0.24 }}
+                              style={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: 10,
+                                padding: 4,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                background: hasCover ? 'rgba(15, 20, 30, 0.45)' : 'var(--bg-input)',
+                                border: '1px solid rgba(255, 255, 255, 0.2)',
+                              }}
+                            >
+                              <img
+                                src={wsIconAsset}
+                                alt=""
+                                width={24}
+                                height={24}
+                                className="ws-icon-img"
+                                style={{ width: 24, height: 24, objectFit: 'contain' }}
+                              />
+                            </m.div>
+                          )}
+                        </AnimatePresence>
                         <div>
                           <h1 className="pixel-heading">{greeting}</h1>
                           <p className="hero-sub">{activeWs?.name} · 100% offline</p>

@@ -202,12 +202,21 @@ html[data-theme='dark'] .ws-icon-img,
   gap: 12px;
 }
 
+.mobile-cover-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
 .mobile-hero.has-cover::before {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(135deg, rgba(11, 16, 24, 0.74) 0%, rgba(11, 16, 24, 0.36) 100%);
   pointer-events: none;
+  z-index: 1;
 }
 
 .mobile-hero.has-cover .pixel-heading {

@@ -12,7 +12,7 @@ import {
   Settings,
   StickyNote,
 } from 'lucide-react'
-import { m } from 'motion/react'
+import { AnimatePresence, m } from 'motion/react'
 import { useState } from 'react'
 import { getWorkspaceIconAsset } from '@/lib/covers'
 import { ACCENT_PRESETS } from '@/lib/theme'
@@ -134,25 +134,38 @@ export function Sidebar({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-              {getWorkspaceIconAsset(activeProfile?.iconPreset) ? (
-                <img
-                  src={getWorkspaceIconAsset(activeProfile?.iconPreset) ?? ''}
-                  alt=""
-                  width={18}
-                  height={18}
-                  style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }}
-                />
-              ) : (
-                <span
-                  style={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: 3,
-                    background: accentHex(activeProfile?.accentId),
-                    flexShrink: 0,
-                  }}
-                />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {getWorkspaceIconAsset(activeProfile?.iconPreset) ? (
+                  <m.img
+                    key={`ws-icon:${activeProfile?.iconPreset}`}
+                    src={getWorkspaceIconAsset(activeProfile?.iconPreset) ?? ''}
+                    alt=""
+                    width={18}
+                    height={18}
+                    className="ws-icon-img"
+                    initial={{ opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.75 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.22 }}
+                    style={{ width: 18, height: 18, objectFit: 'contain', flexShrink: 0 }}
+                  />
+                ) : (
+                  <m.span
+                    key={`ws-dot:${activeProfile?.accentId ?? 'default'}`}
+                    initial={{ opacity: 0, scale: 0.72 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.75 }}
+                    transition={{ type: 'spring', bounce: 0, duration: 0.22 }}
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: 3,
+                      background: accentHex(activeProfile?.accentId),
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+              </AnimatePresence>
               <span
                 style={{
                   fontSize: 13,

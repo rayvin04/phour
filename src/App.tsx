@@ -42,13 +42,14 @@ const WorkspaceCoverModal = lazy(() =>
 )
 
 export function App() {
-  // Parse hash fragment first (Tauri production embedded resolver uses #surface=...),
-  // falling back to query string for Vite browser dev preview (?surface=...).
+  // Prefer Tauri initialization_script surface payload (bulletproof in Windows WebView2 production),
+  // falling back to hash/query params for browser preview.
+  const injected = (window as Window & { __PHOUR_SURFACE__?: { surface?: string; noteId?: string } }).__PHOUR_SURFACE__
   const hashRaw = window.location.hash.replace(/^#/, '')
   const hashParams = new URLSearchParams(hashRaw)
   const searchParams = new URLSearchParams(window.location.search)
-  const surface = hashParams.get('surface') ?? searchParams.get('surface')
-  const surfaceNoteId = hashParams.get('noteId') ?? searchParams.get('noteId')
+  const surface = injected?.surface ?? hashParams.get('surface') ?? searchParams.get('surface')
+  const surfaceNoteId = injected?.noteId ?? hashParams.get('noteId') ?? searchParams.get('noteId')
 
   const [settings, setSettings] = useState<AppSettings>({
     theme: 'dark',
