@@ -10,6 +10,9 @@ interface HomeViewProps {
   tasks: Task[]
   habits: Habit[]
   sessions: FocusSession[]
+  focusRunning: boolean
+  focusSecondsLeft: number
+  focusMinutes: number
   onToggleTask: (task: Task) => void
   onQuickAddTask: (title: string) => void
   onToggleHabitToday: (habit: Habit) => void
@@ -24,6 +27,9 @@ export function HomeView({
   tasks,
   habits,
   sessions,
+  focusRunning,
+  focusSecondsLeft,
+  focusMinutes,
   onToggleTask,
   onQuickAddTask,
   onToggleHabitToday,
@@ -323,10 +329,12 @@ export function HomeView({
 
             <div style={{ textAlign: 'center', padding: '10px 0 14px' }}>
               <div className="pixel-clock">
-                {String(focusPreset).padStart(2, '0')}:00
+                {focusRunning
+                  ? `${String(Math.floor(focusSecondsLeft / 60)).padStart(2, '0')}:${String(focusSecondsLeft % 60).padStart(2, '0')}`
+                  : `${String(focusPreset).padStart(2, '0')}:00`}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                deep work block
+                {focusRunning ? `${focusMinutes}m block in progress` : 'deep work block'}
               </div>
             </div>
 
@@ -336,16 +344,18 @@ export function HomeView({
                   key={mins}
                   type="button"
                   className="btn btn-sm"
+                  disabled={focusRunning}
                   onClick={() => setFocusPreset(mins)}
-                  style={
-                    focusPreset === mins
+                  style={{
+                    opacity: focusRunning ? 0.55 : 1,
+                    ...((focusRunning ? focusMinutes === mins : focusPreset === mins)
                       ? {
                           borderColor: 'var(--accent)',
                           background: 'var(--accent-soft)',
                           color: 'var(--text-primary)',
                         }
-                      : undefined
-                  }
+                      : {}),
+                  }}
                 >
                   {mins}m
                 </button>
@@ -359,7 +369,7 @@ export function HomeView({
               onClick={() => onLaunchFocus(focusPreset)}
             >
               <Play size={14} />
-              <span>Start focus</span>
+              <span>{focusRunning ? 'In focus · Open timer' : 'Start focus'}</span>
             </button>
           </div>
 

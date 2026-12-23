@@ -601,9 +601,9 @@ export const phourApi = {
       multiple: false,
       title: 'Open Document in Phour',
       filters: [
-        { name: 'All Supported', extensions: ['docx', 'md', 'txt', 'pdf', 'png', 'jpg', 'jpeg', 'webp'] },
+        { name: 'All Supported', extensions: ['docx', 'md', 'txt', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'json', 'csv', 'html'] },
         { name: 'Documents', extensions: ['docx', 'md', 'txt', 'pdf'] },
-        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
+        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] },
       ],
     })
     return typeof selected === 'string' ? selected : null
@@ -613,8 +613,8 @@ export const phourApi = {
     const selected = await openDialog({
       directory: false,
       multiple: false,
-      title: 'Choose Workspace Cover Image',
-      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+      title: 'Choose Image',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'] }],
     })
     return typeof selected === 'string' ? selected : null
   },

@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { extFromFileName, formatExtLabel, getFileBadgeClass } from '@/lib/file-badges'
 import { countWords, parseMarkdownBlocks, tokenizeInline } from '@/lib/markdown'
@@ -74,6 +75,8 @@ export function NotesView({
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved')
   const [extDirty, setExtDirty] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [pendingDeleteNote, setPendingDeleteNote] = useState<NoteItem | null>(null)
+  const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
 
   const saveTimerRef = useRef<number | null>(null)
   const pendingRef = useRef<{ id: string; title: string; content: string; folder: string } | null>(null)
@@ -148,15 +151,39 @@ export function NotesView({
     [notes, selectedNoteId],
   )
 
+  // Convert external PDF data URL to a Blob URL for reliable Chromium/WebView2 rendering
+  useEffect(() => {
+    if (activeExternal?.kind !== 'pdf' || !activeExternal.dataUrl) {
+      setPdfBlobUrl(null)
+      return
+    }
+    const [, b64] = activeExternal.dataUrl.split(',')
+    if (!b64) {
+      setPdfBlobUrl(null)
+      return
+    }
+    const binary = atob(b64)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+    setPdfBlobUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [activeExternal?.kind, activeExternal?.dataUrl])
+
   useEffect(() => {
     if (selected && !activeExternal) {
       if (selectedNoteId !== selected.id) onSelectNoteId(selected.id)
-      setDraftTitle(selected.title)
-      setDraftContent(selected.content)
-      setDraftFolder(selected.folder ?? '')
-      setSaveState('saved')
+      // Sync live updates from disk/sticky notes when the user isn't mid-edit
+      if (!pendingRef.current || pendingRef.current.id !== selected.id) {
+        setDraftTitle(selected.title)
+        setDraftContent(selected.content)
+        setDraftFolder(selected.folder ?? '')
+        setSaveState('saved')
+      }
     }
-  }, [selected?.id, activeExternal])
+  }, [selected?.id, selected?.updatedAt, activeExternal])
 
   const scheduleSave = (id: string, title: string, content: string, folder: string) => {
     pendingRef.current = { id, title, content, folder }
@@ -580,11 +607,11 @@ export function NotesView({
                   </div>
                 )}
 
-                {activeExternal.kind === 'pdf' && activeExternal.dataUrl && (
+                {activeExternal.kind === 'pdf' && pdfBlobUrl && (
                   <iframe
-                    src={activeExternal.dataUrl}
+                    src={pdfBlobUrl}
                     title={activeExternal.name}
-                    style={{ width: '100%', height: 480, border: '1px solid var(--border-subtle)', borderRadius: 10 }}
+                    style={{ width: '100%', height: 480, border: '1px solid var(--border-subtle)', borderRadius: 10, background: '#ffffff' }}
                   />
                 )}
 
@@ -688,7 +715,7 @@ export function NotesView({
                     <button
                       type="button"
                       className="btn btn-sm btn-danger"
-                      onClick={() => void onDeleteNote(selected.id)}
+                      onClick={() => setPendingDeleteNote(selected)}
                       aria-label="Delete note"
                     >
                       <Trash2 size={13} />
@@ -752,6 +779,20 @@ export function NotesView({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(pendingDeleteNote)}
+        title={`Move "${pendingDeleteNote?.title || 'Untitled note'}" to Vault Trash?`}
+        description="You can restore trashed notes anytime from Settings → Local Data, Backup & Trash."
+        confirmLabel="Move to Trash"
+        danger
+        onCancel={() => setPendingDeleteNote(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteNote) return
+          const id = pendingDeleteNote.id
+          setPendingDeleteNote(null)
+          await onDeleteNote(id)
+        }}
+      />
     </div>
   )
 }

@@ -322,6 +322,10 @@ export function SettingsView({
             <LayoutGrid size={13} style={{ color: 'var(--emerald)' }} />
             <span>Toggle Habits Widget</span>
           </button>
+          <button type="button" className="btn btn-sm" onClick={() => onToggleWidget('focus')}>
+            <LayoutGrid size={13} style={{ color: '#60a5fa' }} />
+            <span>Toggle Focus Timer Widget</span>
+          </button>
         </div>
 
         <label

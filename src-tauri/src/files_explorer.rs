@@ -43,7 +43,40 @@ pub fn list_directory(dir_path: &str) -> Result<Vec<FsEntry>, String> {
 
         let editable_in_phour = matches!(
             extension.as_str(),
-            "md" | "markdown" | "txt" | "json" | "csv" | "log" | "yaml" | "yml" | "toml"
+            "md" | "markdown"
+                | "txt"
+                | "json"
+                | "csv"
+                | "log"
+                | "yaml"
+                | "yml"
+                | "toml"
+                | "html"
+                | "htm"
+                | "css"
+                | "scss"
+                | "js"
+                | "mjs"
+                | "cjs"
+                | "ts"
+                | "tsx"
+                | "jsx"
+                | "py"
+                | "rs"
+                | "go"
+                | "java"
+                | "c"
+                | "cpp"
+                | "h"
+                | "xml"
+                | "sql"
+                | "sh"
+                | "ps1"
+                | "bat"
+                | "ini"
+                | "env"
+                | "cfg"
+                | "conf"
         );
         let readable_docx = extension == "docx";
 
@@ -84,8 +117,8 @@ pub fn write_text_file(file_path: &str, content: &str) -> Result<(), String> {
 pub fn read_file_data_url(file_path: &str) -> Result<String, String> {
     let path = Path::new(file_path);
     let meta = fs::metadata(path).map_err(|e| format!("Cannot access file: {}", e))?;
-    if meta.len() > 10 * 1024 * 1024 {
-        return Err("File is larger than 10 MB; open it in an external app instead.".to_string());
+    if meta.len() > 25 * 1024 * 1024 {
+        return Err("File is larger than 25 MB; open it in an external app instead.".to_string());
     }
     let ext = path
         .extension()
@@ -98,7 +131,18 @@ pub fn read_file_data_url(file_path: &str) -> Result<String, String> {
         "webp" => "image/webp",
         "gif" => "image/gif",
         "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "avif" => "image/avif",
         "pdf" => "application/pdf",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
         _ => return Err(format!("Inline preview is not supported for .{} files", ext)),
     };
     let bytes = fs::read(path).map_err(|e| format!("Failed reading file: {}", e))?;

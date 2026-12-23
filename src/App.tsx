@@ -471,6 +471,9 @@ function MainDesktopApp({
                     tasks={tasks}
                     habits={habits}
                     sessions={sessions}
+                    focusRunning={focusRunning}
+                    focusSecondsLeft={focusSecondsLeft}
+                    focusMinutes={focusMinutes}
                     onToggleTask={(t) => void handleToggleTask(t)}
                     onQuickAddTask={(title) =>
                       void handleCreateTask({ title, dueDate: todayIso() })
@@ -480,7 +483,12 @@ function MainDesktopApp({
                     }
                     onNavigate={setSection}
                     onLaunchFocus={(mins) => {
-                      handleSelectFocusMinutes(mins)
+                      if (!focusRunning) {
+                        setFocusMinutes(mins)
+                        setFocusSecondsLeft(mins * 60)
+                        focusStartedAtRef.current = new Date().toISOString()
+                        setFocusRunning(true)
+                      }
                       setSection('focus')
                     }}
                     onOpenCoverModal={() => {

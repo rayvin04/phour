@@ -17,8 +17,48 @@ export function getFileBadgeKind(extRaw: string | null | undefined): FileBadgeKi
   if (ext === 'txt' || ext === 'text' || ext === 'log') return 'txt'
   if (ext === 'docx' || ext === 'doc' || ext === 'rtf' || ext === 'odt') return 'docx'
   if (ext === 'pdf') return 'pdf'
-  if (['json', 'yaml', 'yml', 'toml', 'csv', 'xml', 'ini', 'env'].includes(ext)) return 'data'
-  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico'].includes(ext)) return 'img'
+  if (
+    [
+      'json',
+      'yaml',
+      'yml',
+      'toml',
+      'csv',
+      'xml',
+      'ini',
+      'env',
+      'html',
+      'htm',
+      'css',
+      'scss',
+      'js',
+      'mjs',
+      'cjs',
+      'ts',
+      'tsx',
+      'jsx',
+      'py',
+      'rs',
+      'go',
+      'java',
+      'c',
+      'cpp',
+      'h',
+      'sql',
+      'sh',
+      'ps1',
+      'bat',
+    ].includes(ext)
+  ) {
+    return 'data'
+  }
+  if (
+    ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'ico', 'avif', 'mp4', 'webm', 'mov', 'mp3', 'wav', 'ogg', 'm4a', 'flac'].includes(
+      ext,
+    )
+  ) {
+    return 'img'
+  }
   return 'other'
 }
 

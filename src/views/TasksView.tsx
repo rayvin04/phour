@@ -474,6 +474,7 @@ export function TasksView({
                   type="button"
                   className={`check-btn ${st.completed ? 'checked' : ''}`}
                   style={{ width: 17, height: 17 }}
+                  aria-label={st.completed ? `Reopen subtask ${st.title}` : `Complete subtask ${st.title}`}
                   onClick={async () => {
                     await phourApi.toggleSubtask(st.id, !st.completed)
                     setSubtasks((prev) =>
