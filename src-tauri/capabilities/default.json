@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for Phour main window, sticky notes, and floating desktop widgets",
-  "windows": ["main", "sticky-*", "widget-*"],
+  "description": "Capability for Phour main desktop window",
+  "windows": ["main"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

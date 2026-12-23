@@ -561,8 +561,30 @@ fn read_external_text_file(file_path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn write_external_text_file(file_path: String, content: String) -> Result<(), String> {
-    files_explorer::write_text_file(&file_path, &content)
+fn write_external_text_file(
+    state: State<AppState>,
+    file_path: String,
+    content: String,
+) -> Result<(), String> {
+    let (mut allowed_roots, active_vault) = {
+        let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
+        let roots: Vec<PathBuf> = guard
+            .profiles
+            .iter()
+            .map(|p| PathBuf::from(&p.vault_path))
+            .collect();
+        let active = PathBuf::from(storage::get_active_profile(&guard)?.vault_path);
+        (roots, active)
+    };
+    let conn = storage::open_profile_db(&active_vault)?;
+    for mounted in storage::list_mounted_folders(&conn)? {
+        allowed_roots.push(PathBuf::from(mounted.abs_path));
+    }
+    let allowed_files: Vec<PathBuf> = storage::list_opened_files(&conn)?
+        .into_iter()
+        .map(|f| PathBuf::from(f.path))
+        .collect();
+    files_explorer::write_text_file(&file_path, &content, &allowed_roots, &allowed_files)
 }
 
 #[tauri::command]

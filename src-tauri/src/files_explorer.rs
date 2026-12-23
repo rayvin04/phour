@@ -1,11 +1,46 @@
 use crate::models::FsEntry;
 use chrono::{DateTime, Utc};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Reject access to high-risk OS credential stores and system directories.
+pub fn ensure_safe_path(raw_path: &str) -> Result<PathBuf, String> {
+    let canonical = fs::canonicalize(Path::new(raw_path))
+        .map_err(|e| format!("Cannot resolve path: {}", e))?;
+    let normalized = canonical
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+
+    const BLOCKED_SEGMENTS: &[&str] = &[
+        "/.ssh/",
+        "/.aws/",
+        "/.gnupg/",
+        "/.kube/",
+        "/.azure/",
+        "/appdata/local/google/chrome/user data/",
+        "/appdata/local/microsoft/edge/user data/",
+        "/windows/system32/",
+        "/windows/syswow64/",
+    ];
+    const BLOCKED_FILES: &[&str] = &[".npmrc", ".netrc", ".git-credentials", "id_rsa", "id_ed25519"];
+
+    let with_slash = format!("{}/", normalized.trim_end_matches('/'));
+    if BLOCKED_SEGMENTS.iter().any(|seg| with_slash.contains(seg)) {
+        return Err("Access to protected system or credential folders is blocked for safety.".to_string());
+    }
+    if let Some(name) = canonical.file_name().and_then(|n| n.to_str()) {
+        let lower_name = name.to_ascii_lowercase();
+        if BLOCKED_FILES.iter().any(|b| lower_name == *b) {
+            return Err("Access to protected credential files is blocked for safety.".to_string());
+        }
+    }
+    Ok(canonical)
+}
 
 pub fn list_directory(dir_path: &str) -> Result<Vec<FsEntry>, String> {
-    let path = Path::new(dir_path);
-    if !path.exists() || !path.is_dir() {
+    let path = ensure_safe_path(dir_path)?;
+    if !path.is_dir() {
         return Err(format!("Directory does not exist: {}", dir_path));
     }
 
@@ -102,21 +137,54 @@ pub fn list_directory(dir_path: &str) -> Result<Vec<FsEntry>, String> {
 }
 
 pub fn read_text_file(file_path: &str) -> Result<String, String> {
-    let path = Path::new(file_path);
-    let meta = fs::metadata(path).map_err(|e| format!("Cannot access file: {}", e))?;
+    let path = ensure_safe_path(file_path)?;
+    let meta = fs::metadata(&path).map_err(|e| format!("Cannot access file: {}", e))?;
     if meta.len() > 5 * 1024 * 1024 {
         return Err("File is larger than 5 MB; open it in an external editor instead.".to_string());
     }
-    fs::read_to_string(path).map_err(|e| format!("Failed reading file as UTF-8 text: {}", e))
+    fs::read_to_string(&path).map_err(|e| format!("Failed reading file as UTF-8 text: {}", e))
 }
 
-pub fn write_text_file(file_path: &str, content: &str) -> Result<(), String> {
-    fs::write(Path::new(file_path), content).map_err(|e| format!("Failed saving file: {}", e))
+pub fn write_text_file(
+    file_path: &str,
+    content: &str,
+    allowed_roots: &[PathBuf],
+    allowed_files: &[PathBuf],
+) -> Result<(), String> {
+    let path = ensure_safe_path(file_path)?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(ext.as_str(), "exe" | "dll" | "msi" | "lnk" | "scr" | "com" | "sys") {
+        return Err("Writing executable or binary system files from Phour is blocked.".to_string());
+    }
+
+    let in_allowed_root = allowed_roots.iter().any(|root| {
+        fs::canonicalize(root)
+            .map(|c_root| path.starts_with(&c_root))
+            .unwrap_or(false)
+    });
+    let is_allowed_file = allowed_files.iter().any(|f| {
+        fs::canonicalize(f)
+            .map(|c_file| path == c_file)
+            .unwrap_or(false)
+    });
+
+    if !in_allowed_root && !is_allowed_file {
+        return Err(
+            "Writing is restricted to files inside a Phour vault, mounted folder, or opened PC file."
+                .to_string(),
+        );
+    }
+
+    fs::write(&path, content).map_err(|e| format!("Failed saving file: {}", e))
 }
 
 pub fn read_file_data_url(file_path: &str) -> Result<String, String> {
-    let path = Path::new(file_path);
-    let meta = fs::metadata(path).map_err(|e| format!("Cannot access file: {}", e))?;
+    let path = ensure_safe_path(file_path)?;
+    let meta = fs::metadata(&path).map_err(|e| format!("Cannot access file: {}", e))?;
     if meta.len() > 25 * 1024 * 1024 {
         return Err("File is larger than 25 MB; open it in an external app instead.".to_string());
     }
