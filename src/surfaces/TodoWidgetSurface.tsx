@@ -15,10 +15,12 @@ export function TodoWidgetSurface() {
   }
 
   useEffect(() => {
+    let disposed = false
     void refresh()
     let unsub: (() => void) | undefined
     void phourApi.subscribeDataChanges(() => void refresh()).then((fn) => {
-      unsub = fn
+      if (disposed) fn()
+      else unsub = fn
     })
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
@@ -33,6 +35,7 @@ export function TodoWidgetSurface() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
+      disposed = true
       unsub?.()
       window.removeEventListener('keydown', onKeyDown)
     }
@@ -74,6 +77,7 @@ export function TodoWidgetSurface() {
               await phourApi.setWindowPin(next)
             }}
             title="Toggle always on top"
+            aria-label={pinned ? 'Unpin Today widget' : 'Pin Today widget always on top'}
           >
             {pinned ? <Pin size={12} /> : <PinOff size={12} />}
           </button>
@@ -98,7 +102,7 @@ export function TodoWidgetSurface() {
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
           />
-          <button type="submit" className="btn btn-primary btn-sm" style={{ height: 30 }}>
+          <button type="submit" className="btn btn-primary btn-sm" style={{ height: 30 }} aria-label="Add task">
             <Plus size={13} />
           </button>
         </form>
@@ -108,6 +112,7 @@ export function TodoWidgetSurface() {
             <button
               type="button"
               className={`check-btn ${task.completed ? 'checked' : ''}`}
+              aria-label={task.completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
               onClick={() => void toggle(task)}
             >
               {task.completed && <Check size={12} strokeWidth={2.5} />}

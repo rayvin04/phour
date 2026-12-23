@@ -336,11 +336,20 @@ export const phourApi = {
     if (!habit) throw new Error('Habit not found')
     if (habit.completedDates.includes(dateIso)) {
       habit.completedDates = habit.completedDates.filter((d) => d !== dateIso)
-      habit.streak = Math.max(0, habit.streak - 1)
     } else {
       habit.completedDates = [...habit.completedDates, dateIso].sort()
-      habit.streak += 1
     }
+    const dateSet = new Set(habit.completedDates)
+    const cursor = new Date()
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    if (!dateSet.has(fmt(cursor))) cursor.setDate(cursor.getDate() - 1)
+    let streak = 0
+    while (dateSet.has(fmt(cursor))) {
+      streak += 1
+      cursor.setDate(cursor.getDate() - 1)
+    }
+    habit.streak = streak
     habit.updatedAt = new Date().toISOString()
     writePreviewDb(db)
     return habit

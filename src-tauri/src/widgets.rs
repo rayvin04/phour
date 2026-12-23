@@ -111,7 +111,7 @@ pub fn close_all_floating_windows(app: &AppHandle) -> usize {
     let mut closed = 0usize;
     for (label, win) in app.webview_windows() {
         if label.starts_with("sticky-") || label.starts_with("widget-") {
-            if win.close().is_ok() {
+            if win.destroy().is_ok() {
                 closed += 1;
             }
         }

@@ -231,14 +231,11 @@ pub async fn fetch_remote_workspaces(base_url: &str) -> Result<Vec<RemoteWorkspa
 
 async fn pull_remote(base_url: &str, workspace_id: &str) -> Result<PullResponse, String> {
     let token = load_sync_token()?.ok_or_else(|| "Not connected to Phour Web yet".to_string())?;
-    let endpoint = format!(
-        "{}/api/sync/desktop/pull?workspaceId={}",
-        base_url.trim_end_matches('/'),
-        workspace_id
-    );
+    let endpoint = format!("{}/api/sync/desktop/pull", base_url.trim_end_matches('/'));
     let client = reqwest::Client::new();
     let res = client
         .get(&endpoint)
+        .query(&[("workspaceId", workspace_id)])
         .bearer_auth(token)
         .send()
         .await
@@ -457,7 +454,13 @@ pub async fn execute_sync(
             }
         }
 
+        let existing_focus_rids: std::collections::HashSet<String> = storage::list_focus_sessions(&conn)?
+            .into_iter()
+            .filter_map(|f| f.remote_id)
+            .collect();
+
         for rf in &remote.focus_sessions {
+            let is_new = !existing_focus_rids.contains(&rf.remote_id);
             storage::upsert_focus_from_remote(
                 &conn,
                 &rf.remote_id,
@@ -467,7 +470,9 @@ pub async fn execute_sync(
                 rf.ended_at.as_deref(),
                 &rf.updated_at,
             )?;
-            pulled += 1;
+            if is_new {
+                pulled += 1;
+            }
         }
 
         let local_notes = storage::list_notes(&conn, vault_path)?;

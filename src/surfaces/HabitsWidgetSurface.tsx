@@ -15,10 +15,12 @@ export function HabitsWidgetSurface() {
   }
 
   useEffect(() => {
+    let disposed = false
     void refresh()
     let unsub: (() => void) | undefined
     void phourApi.subscribeDataChanges(() => void refresh()).then((fn) => {
-      unsub = fn
+      if (disposed) fn()
+      else unsub = fn
     })
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
@@ -30,6 +32,7 @@ export function HabitsWidgetSurface() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => {
+      disposed = true
       unsub?.()
       window.removeEventListener('keydown', onKeyDown)
     }
@@ -58,6 +61,7 @@ export function HabitsWidgetSurface() {
               await phourApi.setWindowPin(next)
             }}
             title="Toggle always on top"
+            aria-label={pinned ? 'Unpin Habits widget' : 'Pin Habits widget always on top'}
           >
             {pinned ? <Pin size={12} /> : <PinOff size={12} />}
           </button>
@@ -81,6 +85,7 @@ export function HabitsWidgetSurface() {
               <button
                 type="button"
                 className={`check-btn round ${done ? 'checked' : ''}`}
+                aria-label={`Toggle ${habit.title} for today`}
                 onClick={async () => {
                   await phourApi.toggleHabitDate(habit.id, today)
                   await refresh()

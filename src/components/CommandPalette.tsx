@@ -24,6 +24,7 @@ interface CommandPaletteProps {
   canvasCards: CanvasCard[]
   onClose: () => void
   onNavigate: (section: NavSection) => void
+  onSelectNote: (noteId: string) => void
   onNewNote: () => void
   onNewSticky: () => void
   onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
@@ -48,6 +49,7 @@ export function CommandPalette({
   canvasCards,
   onClose,
   onNavigate,
+  onSelectNote,
   onNewNote,
   onNewSticky,
   onToggleWidget,
@@ -90,7 +92,7 @@ export function CommandPalette({
       group: 'Notes Vault',
       hint: `.${n.extension}`,
       icon: FileText,
-      action: () => onNavigate('notes'),
+      action: () => onSelectNote(n.id),
     }))
     const taskItems: PaletteItem[] = tasks
       .filter((t) => !t.archived)
@@ -127,7 +129,7 @@ export function CommandPalette({
         item.label.toLowerCase().includes(q) ||
         item.group.toLowerCase().includes(q),
     )
-  }, [tasks, habits, notes, canvasCards, query, onNavigate, onNewNote, onNewSticky, onToggleWidget, onOpenCoverModal, onOpenShortcuts])
+  }, [tasks, habits, notes, canvasCards, query, onNavigate, onSelectNote, onNewNote, onNewSticky, onToggleWidget, onOpenCoverModal, onOpenShortcuts])
 
   useEffect(() => {
     setSelectedIndex(0)

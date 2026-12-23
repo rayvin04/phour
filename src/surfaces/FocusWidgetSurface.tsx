@@ -9,6 +9,8 @@ export function FocusWidgetSurface() {
   const [running, setRunning] = useState(false)
   const [pinned, setPinned] = useState(true)
   const startedAtRef = useRef<string | null>(null)
+  const endMsRef = useRef<number | null>(null)
+  const completedRef = useRef(false)
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -24,27 +26,34 @@ export function FocusWidgetSurface() {
   }, [])
 
   useEffect(() => {
-    if (!running) return
+    if (!running) {
+      endMsRef.current = null
+      return
+    }
+    completedRef.current = false
+    endMsRef.current = Date.now() + secondsLeft * 1000
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id)
-          setRunning(false)
-          playChime('complete')
-          if (startedAtRef.current) {
-            void phourApi.createFocusSession({
-              duration: minutes * 60,
-              completed: true,
-              startedAt: startedAtRef.current,
-              endedAt: new Date().toISOString(),
-            })
-            startedAtRef.current = null
-          }
-          return 0
+      if (!endMsRef.current) return
+      const remaining = Math.max(0, Math.ceil((endMsRef.current - Date.now()) / 1000))
+      setSecondsLeft(remaining)
+      if (remaining <= 0 && !completedRef.current) {
+        completedRef.current = true
+        endMsRef.current = null
+        window.clearInterval(id)
+        setRunning(false)
+        playChime('complete')
+        if (startedAtRef.current) {
+          const started = startedAtRef.current
+          startedAtRef.current = null
+          void phourApi.createFocusSession({
+            duration: minutes * 60,
+            completed: true,
+            startedAt: started,
+            endedAt: new Date().toISOString(),
+          })
         }
-        return prev - 1
-      })
-    }, 1000)
+      }
+    }, 250)
     return () => window.clearInterval(id)
   }, [running, minutes])
 

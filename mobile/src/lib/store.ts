@@ -2,6 +2,29 @@ import type { MobileAppState } from '@/types'
 
 const STORAGE_KEY = 'phour_mobile_v2_state'
 
+export function safeId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+export function computeStreak(completedDates: string[]): number {
+  const set = new Set(completedDates)
+  const cursor = new Date()
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (!set.has(fmt(cursor))) {
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  let streak = 0
+  while (set.has(fmt(cursor))) {
+    streak += 1
+    cursor.setDate(cursor.getDate() - 1)
+  }
+  return streak
+}
+
 export function todayIso(): string {
   const d = new Date()
   const y = d.getFullYear()

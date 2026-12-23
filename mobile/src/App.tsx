@@ -38,7 +38,7 @@ import {
   WORKSPACE_ICONS,
 } from '@/lib/covers'
 import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
-import { lastNDates, loadState, saveState, todayIso } from '@/lib/store'
+import { computeStreak, lastNDates, loadState, safeId, saveState, todayIso } from '@/lib/store'
 import {
   fetchRemoteWorkspaces,
   getSavedSyncToken,
@@ -128,12 +128,14 @@ export function App() {
   const [quickKind, setQuickKind] = useState<'task' | 'habit' | 'note'>('task')
   const [quickText, setQuickText] = useState('')
 
-  // Focus timer + offline Web Audio
+  // Focus timer + offline Web Audio (wall-clock anchored, StrictMode-safe)
   const [focusMins, setFocusMins] = useState(25)
   const [secondsLeft, setSecondsLeft] = useState(25 * 60)
   const [focusRunning, setFocusRunning] = useState(false)
   const [soundOn, setSoundOn] = useState(true)
   const [ambient, setAmbient] = useState<AmbientKind>('off')
+  const focusEndMsRef = useRef<number | null>(null)
+  const focusCompletedRef = useRef(false)
 
   // Habits + 28-day heatmap expansion
   const [newHabitTitle, setNewHabitTitle] = useState('')
@@ -186,31 +188,37 @@ export function App() {
   }, [focusRunning, soundOn, ambient])
 
   useEffect(() => {
-    if (!focusRunning) return
+    if (!focusRunning) {
+      focusEndMsRef.current = null
+      return
+    }
+    focusCompletedRef.current = false
+    focusEndMsRef.current = Date.now() + secondsLeft * 1000
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id)
-          setFocusRunning(false)
-          if (soundOn) playChime('complete')
-          setState((s) => ({
-            ...s,
-            sessions: [
-              {
-                id: crypto.randomUUID(),
-                workspaceId: s.activeWorkspaceId,
-                durationSeconds: focusMins * 60,
-                completedAt: new Date().toISOString(),
-              },
-              ...s.sessions,
-            ],
-          }))
-          showToast(`Focus block complete (+${focusMins}m logged)`)
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
+      if (!focusEndMsRef.current) return
+      const remaining = Math.max(0, Math.ceil((focusEndMsRef.current - Date.now()) / 1000))
+      setSecondsLeft(remaining)
+      if (remaining <= 0 && !focusCompletedRef.current) {
+        focusCompletedRef.current = true
+        focusEndMsRef.current = null
+        window.clearInterval(id)
+        setFocusRunning(false)
+        if (soundOn) playChime('complete')
+        setState((s) => ({
+          ...s,
+          sessions: [
+            {
+              id: safeId(),
+              workspaceId: s.activeWorkspaceId,
+              durationSeconds: focusMins * 60,
+              completedAt: new Date().toISOString(),
+            },
+            ...s.sessions,
+          ],
+        }))
+        showToast(`Focus block complete (+${focusMins}m logged)`)
+      }
+    }, 250)
     return () => window.clearInterval(id)
   }, [focusRunning, focusMins, soundOn, showToast])
 
@@ -257,7 +265,7 @@ export function App() {
       ...s,
       tasks: [
         {
-          id: crypto.randomUUID(),
+          id: safeId(),
           workspaceId: wsId,
           title: newTaskTitle.trim(),
           completed: false,
@@ -282,7 +290,7 @@ export function App() {
       setState((s) => ({
         ...s,
         tasks: [
-          { id: crypto.randomUUID(), workspaceId: wsId, title: val, completed: false, priority: 'medium', dueDate: today, subtasks: [], createdAt: now },
+          { id: safeId(), workspaceId: wsId, title: val, completed: false, priority: 'medium', dueDate: today, subtasks: [], createdAt: now },
           ...s.tasks,
         ],
       }))
@@ -290,11 +298,11 @@ export function App() {
     } else if (quickKind === 'habit') {
       setState((s) => ({
         ...s,
-        habits: [...s.habits, { id: crypto.randomUUID(), workspaceId: wsId, title: val, frequency: 'daily', streak: 0, completedDates: [] }],
+        habits: [...s.habits, { id: safeId(), workspaceId: wsId, title: val, frequency: 'daily', streak: 0, completedDates: [] }],
       }))
       showToast('Habit created')
     } else {
-      const id = crypto.randomUUID()
+      const id = safeId()
       setState((s) => ({
         ...s,
         notes: [{ id, workspaceId: wsId, title: val, content: '', pinned: false, updatedAt: now }, ...s.notes],
@@ -319,7 +327,7 @@ export function App() {
         return {
           ...h,
           completedDates: nextDates,
-          streak: Math.max(0, exists ? h.streak - 1 : h.streak + 1),
+          streak: computeStreak(nextDates),
         }
       }),
     }))
@@ -333,7 +341,7 @@ export function App() {
       habits: [
         ...s.habits,
         {
-          id: crypto.randomUUID(),
+          id: safeId(),
           workspaceId: wsId,
           title: newHabitTitle.trim(),
           frequency: newHabitFreq,
@@ -357,7 +365,7 @@ export function App() {
   const createWorkspace = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newWsName.trim()) return
-    const id = crypto.randomUUID()
+    const id = safeId()
     setState((s) => ({
       ...s,
       activeWorkspaceId: id,
@@ -415,7 +423,7 @@ export function App() {
     try {
       const remoteWs = await fetchRemoteWorkspaces(state.syncBaseUrl, token)
       const targetId = remoteWs[0]?.id ?? '__personal__'
-      await pushToPhourWeb(state.syncBaseUrl, token, targetId, state)
+      await pushToPhourWeb(state.syncBaseUrl, token, targetId, wsId, state)
       setState((s) => ({ ...s, lastSyncedAt: new Date().toISOString() }))
       setSyncStatus('Pushed local workspace to Phour Web.')
       showToast('Pushed to Phour Web')
@@ -1058,7 +1066,7 @@ export function App() {
                         className="m-btn m-btn-primary"
                         style={{ position: 'relative', zIndex: 1, minHeight: 36, padding: '0 12px', fontSize: 12 }}
                         onClick={() => {
-                          const id = crypto.randomUUID()
+                          const id = safeId()
                           setState((s) => ({
                             ...s,
                             notes: [
@@ -1575,7 +1583,7 @@ export function App() {
                                 ...t,
                                 subtasks: [
                                   ...(t.subtasks ?? []),
-                                  { id: crypto.randomUUID(), title: newSubtaskTitle.trim(), completed: false },
+                                  { id: safeId(), title: newSubtaskTitle.trim(), completed: false },
                                 ],
                               }
                             : t,

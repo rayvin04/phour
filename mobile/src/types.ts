@@ -17,6 +17,7 @@ export interface MobileSubtask {
 
 export interface MobileTask {
   id: string
+  remoteId?: string
   workspaceId: string
   title: string
   completed: boolean
@@ -28,6 +29,7 @@ export interface MobileTask {
 
 export interface MobileHabit {
   id: string
+  remoteId?: string
   workspaceId: string
   title: string
   frequency: 'daily' | 'weekdays' | 'weekly'
@@ -37,6 +39,7 @@ export interface MobileHabit {
 
 export interface MobileNote {
   id: string
+  remoteId?: string
   workspaceId: string
   title: string
   content: string

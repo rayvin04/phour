@@ -1,12 +1,12 @@
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
 import { ShortcutsModal } from '@/components/ShortcutsModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
-import { WorkspaceCoverModal } from '@/components/WorkspaceCoverModal'
+import { playChime } from '@/lib/focus-audio'
 import { phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
 import { FocusWidgetSurface } from '@/surfaces/FocusWidgetSurface'
@@ -27,14 +27,19 @@ import type {
   ProfilesState,
   Task,
 } from '@/types/phour'
-import { CanvasView } from '@/views/CanvasView'
-import { FilesView } from '@/views/FilesView'
 import { FocusView } from '@/views/FocusView'
 import { HabitsView } from '@/views/HabitsView'
 import { HomeView } from '@/views/HomeView'
-import { type ActiveExternalState, NotesView } from '@/views/NotesView'
-import { SettingsView } from '@/views/SettingsView'
+import type { ActiveExternalState } from '@/views/NotesView'
 import { TasksView } from '@/views/TasksView'
+
+const CanvasView = lazy(() => import('@/views/CanvasView').then((mod) => ({ default: mod.CanvasView })))
+const FilesView = lazy(() => import('@/views/FilesView').then((mod) => ({ default: mod.FilesView })))
+const NotesView = lazy(() => import('@/views/NotesView').then((mod) => ({ default: mod.NotesView })))
+const SettingsView = lazy(() => import('@/views/SettingsView').then((mod) => ({ default: mod.SettingsView })))
+const WorkspaceCoverModal = lazy(() =>
+  import('@/components/WorkspaceCoverModal').then((mod) => ({ default: mod.WorkspaceCoverModal })),
+)
 
 export function App() {
   // Parse hash fragment first (Tauri production embedded resolver uses #surface=...),
@@ -89,6 +94,11 @@ function MainDesktopApp({
 }) {
   const [section, setSection] = useState<NavSection>('home')
   const [focusMinutes, setFocusMinutes] = useState(25)
+  const [focusSecondsLeft, setFocusSecondsLeft] = useState(25 * 60)
+  const [focusRunning, setFocusRunning] = useState(false)
+  const focusEndMsRef = useRef<number | null>(null)
+  const focusStartedAtRef = useRef<string | null>(null)
+  const focusCompletedRef = useRef(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
@@ -138,6 +148,7 @@ function MainDesktopApp({
   }, [])
 
   useEffect(() => {
+    let disposed = false
     void refreshAll()
     let unsub: (() => void) | undefined
     void phourApi
@@ -149,9 +160,13 @@ function MainDesktopApp({
         }
       })
       .then((fn) => {
-        unsub = fn
+        if (disposed) fn()
+        else unsub = fn
       })
-    return () => unsub?.()
+    return () => {
+      disposed = true
+      unsub?.()
+    }
   }, [refreshAll, onSettingsChange])
 
   useEffect(() => {
@@ -303,9 +318,59 @@ function MainDesktopApp({
         endedAt: new Date().toISOString(),
       })
       setSessions(await phourApi.listFocusSessions())
+      showToast(`Focus block complete (+${Math.round(durationSeconds / 60)}m logged)`)
     },
-    [],
+    [showToast],
   )
+
+  useEffect(() => {
+    if (!focusRunning) {
+      focusEndMsRef.current = null
+      return
+    }
+    focusCompletedRef.current = false
+    focusEndMsRef.current = Date.now() + focusSecondsLeft * 1000
+    const id = window.setInterval(() => {
+      if (!focusEndMsRef.current) return
+      const remaining = Math.max(0, Math.ceil((focusEndMsRef.current - Date.now()) / 1000))
+      setFocusSecondsLeft(remaining)
+      if (remaining <= 0 && !focusCompletedRef.current) {
+        focusCompletedRef.current = true
+        focusEndMsRef.current = null
+        window.clearInterval(id)
+        setFocusRunning(false)
+        playChime('complete')
+        const started = focusStartedAtRef.current ?? new Date().toISOString()
+        focusStartedAtRef.current = null
+        void handleCompleteFocus(focusMinutes * 60, started)
+      }
+    }, 250)
+    return () => window.clearInterval(id)
+  }, [focusRunning, focusMinutes, handleCompleteFocus])
+
+  const handleSelectFocusMinutes = useCallback((mins: number) => {
+    setFocusRunning(false)
+    setFocusMinutes(mins)
+    setFocusSecondsLeft(mins * 60)
+    focusStartedAtRef.current = null
+  }, [])
+
+  const handleToggleFocusRun = useCallback(() => {
+    if (!focusRunning) {
+      if (!focusStartedAtRef.current) focusStartedAtRef.current = new Date().toISOString()
+      if (focusSecondsLeft === 0) {
+        setFocusSecondsLeft(focusMinutes * 60)
+        focusStartedAtRef.current = new Date().toISOString()
+      }
+    }
+    setFocusRunning((r) => !r)
+  }, [focusRunning, focusSecondsLeft, focusMinutes])
+
+  const handleResetFocus = useCallback(() => {
+    setFocusRunning(false)
+    setFocusSecondsLeft(focusMinutes * 60)
+    focusStartedAtRef.current = null
+  }, [focusMinutes])
 
   const handleNewSticky = async () => {
     await phourApi.openStickyNote()
@@ -368,7 +433,7 @@ function MainDesktopApp({
                     }
                     onNavigate={setSection}
                     onLaunchFocus={(mins) => {
-                      setFocusMinutes(mins)
+                      handleSelectFocusMinutes(mins)
                       setSection('focus')
                     }}
                     onOpenCoverModal={() => {
@@ -407,100 +472,106 @@ function MainDesktopApp({
                   <FocusView
                     profile={activeProfile}
                     customCoverUrl={customCoverUrl}
-                    initialMinutes={focusMinutes}
+                    minutes={focusMinutes}
+                    secondsLeft={focusSecondsLeft}
+                    running={focusRunning}
                     sessions={sessions}
                     openTasks={tasks.filter((t) => !t.archived && !t.completed)}
-                    onCompleteSession={(dur, started) => void handleCompleteFocus(dur, started)}
+                    onSelectMinutes={handleSelectFocusMinutes}
+                    onToggleRun={handleToggleFocusRun}
+                    onReset={handleResetFocus}
                   />
                 )}
 
-                {section === 'notes' && (
-                  <NotesView
-                    profile={activeProfile}
-                    customCoverUrl={customCoverUrl}
-                    notes={notes}
-                    openedFiles={openedFiles}
-                    selectedNoteId={selectedNoteId}
-                    activeExternal={activeExternal}
-                    onSelectNoteId={setSelectedNoteId}
-                    onSetActiveExternal={setActiveExternal}
-                    onCreateNote={async (ext, folder) => {
-                      const created = await phourApi.createNote({
-                        title: 'Untitled note',
-                        extension: ext,
-                        folder: folder || '',
-                      })
-                      setNotes(await phourApi.listNotes())
-                      return created
-                    }}
-                    onSaveNote={async (id, patch) => {
-                      await phourApi.updateNote({ id, ...patch })
-                      setNotes(await phourApi.listNotes())
-                    }}
-                    onDeleteNote={async (id) => {
-                      await phourApi.deleteNote(id)
-                      const next = await phourApi.listNotes()
-                      setNotes(next)
-                      if (selectedNoteId === id) setSelectedNoteId(next[0]?.id ?? null)
-                      showToast('Note moved to Trash · Recover anytime in Settings')
-                    }}
-                    onPopSticky={(noteId) => void phourApi.openStickyNote(noteId)}
-                    onNotesMutated={() => void phourApi.listNotes().then(setNotes)}
-                    onOpenedFilesChanged={() => void phourApi.listOpenedFiles().then(setOpenedFiles)}
-                  />
-                )}
+                <Suspense fallback={<div className="workspace-inner" style={{ color: 'var(--text-muted)', fontSize: 13 }}>Loading view...</div>}>
+                  {section === 'notes' && (
+                    <NotesView
+                      profile={activeProfile}
+                      customCoverUrl={customCoverUrl}
+                      notes={notes}
+                      openedFiles={openedFiles}
+                      selectedNoteId={selectedNoteId}
+                      activeExternal={activeExternal}
+                      onSelectNoteId={setSelectedNoteId}
+                      onSetActiveExternal={setActiveExternal}
+                      onCreateNote={async (ext, folder) => {
+                        const created = await phourApi.createNote({
+                          title: 'Untitled note',
+                          extension: ext,
+                          folder: folder || '',
+                        })
+                        setNotes(await phourApi.listNotes())
+                        return created
+                      }}
+                      onSaveNote={async (id, patch) => {
+                        await phourApi.updateNote({ id, ...patch })
+                        setNotes(await phourApi.listNotes())
+                      }}
+                      onDeleteNote={async (id) => {
+                        await phourApi.deleteNote(id)
+                        const next = await phourApi.listNotes()
+                        setNotes(next)
+                        if (selectedNoteId === id) setSelectedNoteId(next[0]?.id ?? null)
+                        showToast('Note moved to Trash · Recover anytime in Settings')
+                      }}
+                      onPopSticky={(noteId) => void phourApi.openStickyNote(noteId)}
+                      onNotesMutated={() => void phourApi.listNotes().then(setNotes)}
+                      onOpenedFilesChanged={() => void phourApi.listOpenedFiles().then(setOpenedFiles)}
+                    />
+                  )}
 
-                {section === 'canvas' && (
-                  <CanvasView
-                    cards={canvasCards}
-                    onCardsChanged={async () => {
-                      setCanvasCards(await phourApi.listCanvasCards())
-                    }}
-                  />
-                )}
+                  {section === 'canvas' && (
+                    <CanvasView
+                      cards={canvasCards}
+                      onCardsChanged={async () => {
+                        setCanvasCards(await phourApi.listCanvasCards())
+                      }}
+                    />
+                  )}
 
-                {section === 'files' && (
-                  <FilesView
-                    profile={activeProfile}
-                    customCoverUrl={customCoverUrl}
-                    folders={folders}
-                    vaultPath={activeProfile?.vaultPath ?? ''}
-                    onFoldersChanged={() =>
-                      void phourApi.listMountedFolders().then(setFolders)
-                    }
-                    onImportedNote={() =>
-                      void phourApi.listNotes().then((list) => {
-                        setNotes(list)
-                        setSection('notes')
-                      })
-                    }
-                  />
-                )}
+                  {section === 'files' && (
+                    <FilesView
+                      profile={activeProfile}
+                      customCoverUrl={customCoverUrl}
+                      folders={folders}
+                      vaultPath={activeProfile?.vaultPath ?? ''}
+                      onFoldersChanged={() =>
+                        void phourApi.listMountedFolders().then(setFolders)
+                      }
+                      onImportedNote={() =>
+                        void phourApi.listNotes().then((list) => {
+                          setNotes(list)
+                          setSection('notes')
+                        })
+                      }
+                    />
+                  )}
 
-                {section === 'settings' && (
-                  <SettingsView
-                    profiles={profilesState.profiles}
-                    activeProfile={activeProfile}
-                    customCoverUrl={customCoverUrl}
-                    settings={settings}
-                    onSwitchProfile={(id) => void handleSwitchProfile(id)}
-                    onCreateProfile={handleCreateProfile}
-                    onRenameProfile={async (id, name) => {
-                      await phourApi.renameProfile(id, name)
-                      await refreshAll()
-                    }}
-                    onRemoveProfile={async (id) => {
-                      setSelectedNoteId(null)
-                      setActiveExternal(null)
-                      await phourApi.removeProfile(id)
-                      await refreshAll()
-                    }}
-                    onUpdateSettings={handleUpdateSettings}
-                    onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
-                    onNewSticky={() => void handleNewSticky()}
-                    onOpenCoverForProfile={(p) => setCoverModalProfileId(p.id)}
-                  />
-                )}
+                  {section === 'settings' && (
+                    <SettingsView
+                      profiles={profilesState.profiles}
+                      activeProfile={activeProfile}
+                      customCoverUrl={customCoverUrl}
+                      settings={settings}
+                      onSwitchProfile={(id) => void handleSwitchProfile(id)}
+                      onCreateProfile={handleCreateProfile}
+                      onRenameProfile={async (id, name) => {
+                        await phourApi.renameProfile(id, name)
+                        await refreshAll()
+                      }}
+                      onRemoveProfile={async (id) => {
+                        setSelectedNoteId(null)
+                        setActiveExternal(null)
+                        await phourApi.removeProfile(id)
+                        await refreshAll()
+                      }}
+                      onUpdateSettings={handleUpdateSettings}
+                      onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
+                      onNewSticky={() => void handleNewSticky()}
+                      onOpenCoverForProfile={(p) => setCoverModalProfileId(p.id)}
+                    />
+                  )}
+                </Suspense>
               </m.div>
             </AnimatePresence>
           </main>
@@ -514,6 +585,11 @@ function MainDesktopApp({
           canvasCards={canvasCards}
           onClose={() => setPaletteOpen(false)}
           onNavigate={setSection}
+          onSelectNote={(noteId) => {
+            setActiveExternal(null)
+            setSelectedNoteId(noteId)
+            setSection('notes')
+          }}
           onNewNote={() => {
             void phourApi.createNote({ title: 'Untitled note', extension: 'md' }).then(async () => {
               setNotes(await phourApi.listNotes())
@@ -536,15 +612,17 @@ function MainDesktopApp({
           onCreate={handleCreateProfile}
         />
 
-        <WorkspaceCoverModal
-          open={Boolean(coverModalProfile)}
-          profile={coverModalProfile}
-          onClose={() => setCoverModalProfileId(null)}
-          onUpdated={async () => {
-            await refreshAll()
-            showToast('Workspace cover updated')
-          }}
-        />
+        <Suspense fallback={null}>
+          <WorkspaceCoverModal
+            open={Boolean(coverModalProfile)}
+            profile={coverModalProfile}
+            onClose={() => setCoverModalProfileId(null)}
+            onUpdated={async () => {
+              await refreshAll()
+              showToast('Workspace cover updated')
+            }}
+          />
+        </Suspense>
 
         <Toast message={toastMsg} />
       </div>

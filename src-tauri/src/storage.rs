@@ -4,7 +4,7 @@ use crate::models::{
     Profile, ProfilesState, StickyWindowState, Subtask, SyncLink, Task, TrashedNote,
     UpdateCanvasCardInput, UpdateNoteInput, UpdateTaskInput,
 };
-use chrono::{NaiveDate, Utc};
+use chrono::{Local, NaiveDate, Utc};
 use directories::UserDirs;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashSet;
@@ -776,7 +776,7 @@ pub fn delete_habit(conn: &Connection, id: &str) -> Result<(), String> {
 
 fn compute_streak(dates: &[String]) -> i64 {
     let set: HashSet<&str> = dates.iter().map(|s| s.as_str()).collect();
-    let mut cursor = Utc::now().date_naive();
+    let mut cursor = Local::now().date_naive();
     let today_str = cursor.format("%Y-%m-%d").to_string();
 
     if !set.contains(today_str.as_str()) {
@@ -2049,6 +2049,10 @@ pub fn export_workspace_backup_zip(
 
     let db_path = vault_path.join(".phour").join("phour.db");
     if db_path.exists() {
+        // Flush SQLite WAL into the main database file so the ZIP snapshot is complete and consistent.
+        if let Ok(conn) = open_profile_db(vault_path) {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
         if let Ok(bytes) = fs::read(&db_path) {
             zip.start_file(".phour/phour.db", options)
                 .map_err(|e| e.to_string())?;

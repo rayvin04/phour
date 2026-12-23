@@ -7,10 +7,14 @@ import type { FocusSession, Profile, Task } from '@/types/phour'
 interface FocusViewProps {
   profile: Profile | undefined
   customCoverUrl: string | null
-  initialMinutes: number
+  minutes: number
+  secondsLeft: number
+  running: boolean
   sessions: FocusSession[]
   openTasks: Task[]
-  onCompleteSession: (durationSeconds: number, startedAt: string) => void
+  onSelectMinutes: (mins: number) => void
+  onToggleRun: () => void
+  onReset: () => void
 }
 
 const MIN_MINS = 5
@@ -37,19 +41,19 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 export function FocusView({
   profile,
   customCoverUrl,
-  initialMinutes,
+  minutes,
+  secondsLeft,
+  running,
   sessions,
   openTasks,
-  onCompleteSession,
+  onSelectMinutes,
+  onToggleRun,
+  onReset,
 }: FocusViewProps) {
-  const [minutes, setMinutes] = useState(initialMinutes)
-  const [secondsLeft, setSecondsLeft] = useState(initialMinutes * 60)
-  const [running, setRunning] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [ambient, setAmbient] = useState<AmbientKind>('off')
   const [linkedTaskId, setLinkedTaskId] = useState<string>('')
-  const startedAtRef = useRef<string | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
 
   useEffect(() => {
@@ -66,38 +70,9 @@ export function FocusView({
     }
   }, [running, soundEnabled, ambient])
 
-  useEffect(() => {
-    setMinutes(initialMinutes)
-    setSecondsLeft(initialMinutes * 60)
-    setRunning(false)
-  }, [initialMinutes])
-
-  useEffect(() => {
-    if (!running) return
-    const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer)
-          setRunning(false)
-          if (startedAtRef.current) {
-            if (soundEnabled) playChime('complete')
-            onCompleteSession(minutes * 60, startedAtRef.current)
-            startedAtRef.current = null
-          }
-          return 0
-        }
-        return prev - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [running, minutes, onCompleteSession])
-
   const selectDuration = (m: number) => {
     const clamped = Math.min(MAX_MINS, Math.max(MIN_MINS, Math.round(m / STEP_MINS) * STEP_MINS))
-    setRunning(false)
-    setMinutes(clamped)
-    setSecondsLeft(clamped * 60)
-    startedAtRef.current = null
+    onSelectMinutes(clamped)
   }
 
   const updateFromPointer = (clientX: number, clientY: number) => {
@@ -115,21 +90,12 @@ export function FocusView({
   }
 
   const toggleRun = () => {
-    if (!running && !startedAtRef.current) {
-      startedAtRef.current = new Date().toISOString()
-    }
-    if (secondsLeft === 0) {
-      setSecondsLeft(minutes * 60)
-      startedAtRef.current = new Date().toISOString()
-    }
     if (soundEnabled) playChime(running ? 'pause' : 'start')
-    setRunning((r) => !r)
+    onToggleRun()
   }
 
   const reset = () => {
-    setRunning(false)
-    setSecondsLeft(minutes * 60)
-    startedAtRef.current = null
+    onReset()
   }
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0')

@@ -2,6 +2,13 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.1.1] — Full-Codebase Bug Audit & Reliability Release
+- **Mobile ↔ Phour Web Sync & CORS:** Aligned Mobile `pull`/`push` payload contracts (`remoteId`, `localId`, active-workspace scoping) and added CORS + `OPTIONS` preflight support on `phour-web` sync routes.
+- **Wall-Clock Focus Timers & Persistence:** Upgraded Desktop (`FocusView`, `FocusWidgetSurface`) and Mobile Focus timers to wall-clock timing with StrictMode-safe single completion, and lifted Desktop's active Focus timer into `App.tsx` so switching tabs never cancels a running session.
+- **Sticky Note Flush & Window Safety:** Added synchronous flush-on-close/blur and window bounds persistence in `StickySurface`, and switched `close_all_floating_windows` to `win.destroy()`.
+- **SQLite WAL Backup Checkpoint & Local Timezone Streaks:** Added `PRAGMA wal_checkpoint(TRUNCATE)` before `.zip` backup export, switched Rust `compute_streak` to `chrono::Local`, and replaced naive `+1/-1` streaks in Mobile & preview with proper consecutive-day calculation.
+- **UX & Bundle Polish:** `Ctrl+K` now opens the exact clicked note, fixed Tauri `listen()` unsubscribe races, added missing widget `aria-label`s, enabled pinch-to-zoom + `safeId()` on Mobile, and code-split secondary desktop views with `React.lazy`.
+
 ## [1.1.0] — Focus Mini-Timer Widget, Workspace Icons & Markdown Export
 - **Floating Focus Mini-Timer Widget:** Compact always-on-top Windows desktop focus timer (`270 × 210`) with cyan pixel countdown, `15m / 25m / 45m` presets, Pin toggle, Tray shortcut, and automatic SQLite session logging.
 - **22 Workspace Icons (matching `phour-web`):** Pick an icon for any local workspace right inside the Cover/Appearance modal; displays in the Sidebar workspace switcher and across every view's `WorkspaceHero` banner.
