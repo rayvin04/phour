@@ -21,13 +21,13 @@ describe('obsidian-vault knowledge graph helpers', () => {
       '# not a heading',
       '```',
       '## [[Sync Engine|Sync]] Details',
-      '### **Storage** Layer',
+      '### **++Storage++** ==Layer== &amp; Cache',
     ].join('\n')
 
     expect(extractHeadings(md)).toEqual([
       { level: 1, text: 'Architecture', index: 0 },
       { level: 2, text: 'Sync Details', index: 1 },
-      { level: 3, text: 'Storage Layer', index: 2 },
+      { level: 3, text: 'Storage Layer & Cache', index: 2 },
     ])
   })
 

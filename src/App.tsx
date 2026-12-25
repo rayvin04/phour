@@ -142,6 +142,20 @@ function MainDesktopApp({
       return false
     }
   })
+  const sidebarBeforeFocusRef = useRef<boolean | null>(null)
+
+  const handleNotesFocusFullscreen = useCallback((active: boolean) => {
+    if (active) {
+      setSidebarCollapsed((cur) => {
+        if (sidebarBeforeFocusRef.current === null) sidebarBeforeFocusRef.current = cur
+        return true
+      })
+    } else if (sidebarBeforeFocusRef.current !== null) {
+      const prev = sidebarBeforeFocusRef.current
+      sidebarBeforeFocusRef.current = null
+      setSidebarCollapsed(prev)
+    }
+  }, [])
 
   const toggleSidebar = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -649,6 +663,7 @@ function MainDesktopApp({
                       }}
                       onOpenDailyNote={handleOpenDailyNote}
                       onOpenVaultSearch={() => setVaultSearchOpen(true)}
+                      onFocusFullscreenChange={handleNotesFocusFullscreen}
                       onSaveNote={async (id, patch) => {
                         await phourApi.updateNote({ id, ...patch })
                         setNotes(await phourApi.listNotes())

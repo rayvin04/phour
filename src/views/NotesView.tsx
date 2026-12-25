@@ -13,10 +13,15 @@ import {
   Folder,
   FolderOpen,
   Hash,
+  ImagePlus,
   LayoutGrid,
   Link2,
   ListTree,
+  Maximize2,
+  Minimize2,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Pin,
@@ -26,6 +31,8 @@ import {
   Search,
   StickyNote,
   Trash2,
+  Type,
+  Wand2,
   X,
 } from 'lucide-react'
 import { AnimatePresence, m } from 'motion/react'
@@ -76,6 +83,7 @@ interface NotesViewProps {
   onCreateNote: (ext: 'md' | 'txt', folder?: string) => Promise<NoteItem>
   onOpenDailyNote: () => Promise<void>
   onOpenVaultSearch: () => void
+  onFocusFullscreenChange?: (active: boolean) => void
   onSaveNote: (id: string, patch: { title?: string; content?: string; folder?: string; pinned?: boolean }) => Promise<void>
   onDeleteNote: (id: string) => Promise<void>
   onPopSticky: (noteId: string) => void
@@ -84,6 +92,17 @@ interface NotesViewProps {
 }
 
 type EditorMode = 'rich' | 'source' | 'split'
+
+function cleanExcerpt(raw: string): string {
+  return raw
+    .replace(/<\/?u>/gi, '')
+    .replace(/\+\+|==|~~|\*\*|__/g, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_`]/g, '')
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => alias || target)
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 
 function downloadLocalFile(filename: string, content: string, mime = 'text/markdown;charset=utf-8') {
   const blob = new Blob([content], { type: mime })
@@ -111,6 +130,7 @@ export function NotesView({
   onCreateNote,
   onOpenDailyNote,
   onOpenVaultSearch,
+  onFocusFullscreenChange,
   onSaveNote,
   onDeleteNote,
   onPopSticky,
@@ -126,14 +146,23 @@ export function NotesView({
   const [draftContent, setDraftContent] = useState('')
   const [draftFolder, setDraftFolder] = useState('')
   const [editorMode, setEditorMode] = useState<EditorMode>('rich')
-  const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
+  const [notesListOpen, setNotesListOpen] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('phour_notes_inspector')
-      return saved !== '0'
+      return localStorage.getItem('phour_notes_list_open') !== '0'
     } catch {
       return true
     }
   })
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('phour_notes_inspector')
+      return saved === '1'
+    } catch {
+      return false
+    }
+  })
+  const [showFullToolbar, setShowFullToolbar] = useState<boolean>(false)
+  const [focusFullscreen, setFocusFullscreen] = useState<boolean>(false)
   const [readableWidth, setReadableWidth] = useState<boolean>(() => {
     try {
       return localStorage.getItem('phour_notes_readable') === '1'
@@ -150,6 +179,42 @@ export function NotesView({
   const saveTimerRef = useRef<number | null>(null)
   const pendingRef = useRef<{ id: string; title: string; content: string; folder: string } | null>(null)
   const richEditorRef = useRef<RichNoteEditorHandle | null>(null)
+
+  const toggleNotesList = () => {
+    setNotesListOpen((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem('phour_notes_list_open', next ? '1' : '0')
+      } catch {
+        // ignore
+      }
+      return next
+    })
+  }
+
+  const toggleFocusFullscreen = () => {
+    const next = !focusFullscreen
+    setFocusFullscreen(next)
+    onFocusFullscreenChange?.(next)
+  }
+
+  useEffect(() => {
+    return () => {
+      onFocusFullscreenChange?.(false)
+    }
+  }, [onFocusFullscreenChange])
+
+  useEffect(() => {
+    if (!focusFullscreen) return
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFocusFullscreen(false)
+        onFocusFullscreenChange?.(false)
+      }
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
+  }, [focusFullscreen, onFocusFullscreenChange])
 
   const toggleInspector = () => {
     setInspectorOpen((prev) => {
@@ -452,156 +517,166 @@ export function NotesView({
       .join('\n')
   }
 
-  const showInspector = !activeExternal && Boolean(selected) && inspectorOpen && layout === 'split'
+  const showNotesList = !focusFullscreen && notesListOpen && layout === 'split'
+  const showInspector = !focusFullscreen && !activeExternal && Boolean(selected) && inspectorOpen && layout === 'split'
 
   return (
     <div className="workspace-inner">
-      <WorkspaceHero
-        profile={profile}
-        customCoverUrl={customCoverUrl}
-        title="Notes & Vault"
-        subtitle="Rich formatting, Knowledge Graph, Daily Notes, [[wikilinks]] & #tags — 100% local files"
-        actions={
-          <>
-            <div className="segmented">
-              <button
-                type="button"
-                className={layout === 'split' ? 'active' : ''}
-                onClick={() => setLayout('split')}
-                title="Editor view"
-                aria-label="Editor view"
-              >
-                <Rows3 size={13} style={{ display: 'block' }} />
-              </button>
-              <button
-                type="button"
-                className={layout === 'grid' ? 'active' : ''}
-                onClick={() => setLayout('grid')}
-                title="Card grid"
-                aria-label="Card grid"
-              >
-                <LayoutGrid size={13} style={{ display: 'block' }} />
-              </button>
-              <button
-                type="button"
-                className={layout === 'graph' ? 'active' : ''}
-                onClick={() => setLayout('graph')}
-                title="Interactive Knowledge Graph"
-                aria-label="Knowledge graph view"
-              >
-                <Network size={13} style={{ display: 'block' }} />
-              </button>
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm hero-btn"
-              onClick={onOpenVaultSearch}
-              title="Search across all vault notes (Ctrl+Shift+F)"
-            >
-              <Search size={13} />
-              <span>Search</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm hero-btn"
-              onClick={async () => {
-                await flushPendingSave()
-                await onOpenDailyNote()
-                setLayout('split')
-              }}
-              title="Open or create today's Daily Note (Ctrl+Shift+D)"
-            >
-              <CalendarDays size={13} />
-              <span>Daily</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm hero-btn"
-              onClick={() => setTemplatesOpen(true)}
-              aria-expanded={templatesOpen}
-              title="Create a note from a template"
-            >
-              <FileCode2 size={13} />
-              <span>Templates</span>
-            </button>
-            <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleOpenExternalDoc()}>
-              <FolderOpen size={13} />
-              <span>PC File</span>
-            </button>
-            <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleNew('txt')}>
-              <FilePlus size={13} />
-              <span>.txt</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void handleNew('md')}
-            >
-              <FilePlus size={13} />
-              <span>New .md</span>
-            </button>
-          </>
-        }
-      />
-
-      {/* Folder & Vault #Tags filter bar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        {[
-          { id: '__all__', label: `All (${notes.length})` },
-          { id: '__pinned__', label: `Pinned (${notes.filter((n) => n.pinned).length})` },
-          { id: '__stickies__', label: `Stickies (${notes.filter((n) => n.isSticky).length})` },
-          ...folders.map((f) => ({ id: f, label: f })),
-        ].map((chip) => (
-          <button
-            key={chip.id}
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setFolderFilter(chip.id)}
-            style={
-              folderFilter === chip.id
-                ? {
-                    borderColor: 'var(--accent)',
-                    background: 'var(--accent-soft)',
-                    color: 'var(--text-primary)',
-                  }
-                : { fontWeight: 500 }
-            }
-          >
-            {!chip.id.startsWith('__') && <Folder size={12} style={{ color: 'var(--amber)' }} />}
-            <span>{chip.label}</span>
-          </button>
-        ))}
-
-        {allVaultTags.length > 0 && (
-          <>
-            <span style={{ width: 1, height: 18, background: 'var(--border-subtle)', margin: '0 2px' }} />
-            {allVaultTags.slice(0, 8).map(([tag, count]) => {
-              const active = tagFilter === tag
-              return (
+      {!focusFullscreen && (
+        <>
+          <WorkspaceHero
+            profile={profile}
+            customCoverUrl={customCoverUrl}
+            title="Notes & Vault"
+            subtitle="Local Markdown notes & knowledge graph"
+            actions={
+              <>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={layout === 'split' ? 'active' : ''}
+                    onClick={() => setLayout('split')}
+                    title="Editor view"
+                    aria-label="Editor view"
+                  >
+                    <Rows3 size={13} style={{ display: 'block' }} />
+                  </button>
+                  <button
+                    type="button"
+                    className={layout === 'grid' ? 'active' : ''}
+                    onClick={() => setLayout('grid')}
+                    title="Card grid"
+                    aria-label="Card grid"
+                  >
+                    <LayoutGrid size={13} style={{ display: 'block' }} />
+                  </button>
+                  <button
+                    type="button"
+                    className={layout === 'graph' ? 'active' : ''}
+                    onClick={() => setLayout('graph')}
+                    title="Interactive Knowledge Graph"
+                    aria-label="Knowledge graph view"
+                  >
+                    <Network size={13} style={{ display: 'block' }} />
+                  </button>
+                </div>
                 <button
-                  key={tag}
                   type="button"
-                  className="btn btn-sm"
-                  onClick={() => setTagFilter(active ? null : tag)}
-                  style={
-                    active
-                      ? {
-                          borderColor: 'var(--cyan)',
-                          background: 'rgba(34, 211, 238, 0.14)',
-                          color: 'var(--text-primary)',
-                        }
-                      : { fontWeight: 500, color: 'var(--text-secondary)' }
-                  }
+                  className="btn btn-sm hero-btn"
+                  onClick={onOpenVaultSearch}
+                  title="Search all notes (Ctrl+Shift+F)"
+                  aria-label="Search all notes"
                 >
-                  <Hash size={11} style={{ color: 'var(--cyan)' }} />
-                  <span>{tag}</span>
-                  <span style={{ opacity: 0.65, fontSize: 10.5 }}>{count}</span>
+                  <Search size={13} />
                 </button>
-              )
-            })}
-          </>
-        )}
-      </div>
+                <button
+                  type="button"
+                  className="btn btn-sm hero-btn"
+                  onClick={async () => {
+                    await flushPendingSave()
+                    await onOpenDailyNote()
+                    setLayout('split')
+                  }}
+                  title="Today's Daily Note (Ctrl+Shift+D)"
+                >
+                  <CalendarDays size={13} />
+                  <span>Daily</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm hero-btn"
+                  onClick={() => setTemplatesOpen(true)}
+                  aria-expanded={templatesOpen}
+                  title="Create from template"
+                  aria-label="Note templates"
+                >
+                  <FileCode2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm hero-btn"
+                  onClick={() => void handleOpenExternalDoc()}
+                  title="Open PC file (.docx, .pdf, .txt, .md)"
+                  aria-label="Open PC file"
+                >
+                  <FolderOpen size={13} />
+                </button>
+                <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleNew('txt')} title="New plain text note">
+                  <FilePlus size={13} />
+                  <span>.txt</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleNew('md')}
+                >
+                  <FilePlus size={13} />
+                  <span>New</span>
+                </button>
+              </>
+            }
+          />
+
+          {/* Folder & Vault #Tags filter bar */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {[
+              { id: '__all__', label: `All (${notes.length})` },
+              { id: '__pinned__', label: `Pinned (${notes.filter((n) => n.pinned).length})` },
+              { id: '__stickies__', label: `Stickies (${notes.filter((n) => n.isSticky).length})` },
+              ...folders.map((f) => ({ id: f, label: f })),
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setFolderFilter(chip.id)}
+                style={
+                  folderFilter === chip.id
+                    ? {
+                        borderColor: 'var(--accent)',
+                        background: 'var(--accent-soft)',
+                        color: 'var(--text-primary)',
+                      }
+                    : { fontWeight: 500 }
+                }
+              >
+                {!chip.id.startsWith('__') && <Folder size={12} style={{ color: 'var(--amber)' }} />}
+                <span>{chip.label}</span>
+              </button>
+            ))}
+
+            {allVaultTags.length > 0 && (
+              <>
+                <span style={{ width: 1, height: 18, background: 'var(--border-subtle)', margin: '0 2px' }} />
+                {allVaultTags.slice(0, 8).map(([tag, count]) => {
+                  const active = tagFilter === tag
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setTagFilter(active ? null : tag)}
+                      style={
+                        active
+                          ? {
+                              borderColor: 'var(--cyan)',
+                              background: 'rgba(34, 211, 238, 0.14)',
+                              color: 'var(--text-primary)',
+                            }
+                          : { fontWeight: 500, color: 'var(--text-secondary)' }
+                      }
+                    >
+                      <Hash size={11} style={{ color: 'var(--cyan)' }} />
+                      <span>{tag}</span>
+                      <span style={{ opacity: 0.65, fontSize: 10.5 }}>{count}</span>
+                    </button>
+                  )
+                })}
+              </>
+            )}
+          </div>
+        </>
+      )}
 
       {errorMsg && (
         <div
@@ -653,7 +728,7 @@ export function NotesView({
                 {n.pinned && <Pin size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
               </div>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5, flex: 1 }}>
-                {n.excerpt}
+                {cleanExcerpt(n.excerpt) || 'Empty note'}
               </p>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -673,8 +748,11 @@ export function NotesView({
           )}
         </div>
       ) : (
-        <div className={`notes-workbench ${showInspector ? 'has-inspector' : ''}`}>
-          {/* Left Sidebar: Vault Notes + Persistent Opened PC Files */}
+        <div
+          className={`notes-workbench ${showInspector ? 'has-inspector' : ''} ${!showNotesList ? 'no-list' : ''} ${focusFullscreen ? 'focus-fullscreen' : ''}`}
+        >
+          {/* Left Sidebar: Collapsible Vault Notes + Persistent Opened PC Files */}
+          {showNotesList && (
           <div className="card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{ position: 'relative' }}>
               <Search
@@ -723,7 +801,7 @@ export function NotesView({
                     }}
                   >
                     {n.folder ? `${n.folder} · ` : ''}
-                    {n.excerpt}
+                    {cleanExcerpt(n.excerpt) || 'Empty note'}
                   </span>
                 </button>
               ))}
@@ -775,6 +853,7 @@ export function NotesView({
               )}
             </div>
           </div>
+          )}
 
           {/* Center: Rich / Source / Split Note Editor OR External File Viewer */}
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
@@ -902,25 +981,45 @@ export function NotesView({
               </>
             ) : selected ? (
               <>
-                {/* Top Note Controls Bar */}
+                {/* Quiet Icon-First Top Note Controls Bar */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: 8,
+                    gap: 6,
                     flexWrap: 'wrap',
                     paddingBottom: 10,
                     borderBottom: '1px solid var(--border-subtle)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    {!focusFullscreen && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: '0 7px' }}
+                        onClick={toggleNotesList}
+                        title={notesListOpen ? 'Hide notes list sidebar' : 'Show notes list sidebar'}
+                        aria-label={notesListOpen ? 'Hide notes list' : 'Show notes list'}
+                        aria-pressed={notesListOpen}
+                      >
+                        {notesListOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
+                      </button>
+                    )}
                     <span className={getFileBadgeClass(selected.extension)}>
                       {formatExtLabel(selected.extension)}
                     </span>
-                    <span style={{ fontSize: 12, fontWeight: 500, color: saveState === 'saving' ? 'var(--amber)' : 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                      {saveState === 'saving' ? 'Saving...' : 'Saved'}
-                    </span>
+                    <span
+                      title={saveState === 'saving' ? 'Saving...' : 'Saved locally'}
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: 99,
+                        flexShrink: 0,
+                        background: saveState === 'saving' ? 'var(--amber)' : 'var(--emerald)',
+                      }}
+                    />
                     <input
                       className="input"
                       placeholder="Folder..."
@@ -931,7 +1030,7 @@ export function NotesView({
                         scheduleSave(selected.id, draftTitle, draftContent, f)
                       }}
                       onBlur={() => void flushPendingSave()}
-                      style={{ height: 26, width: 104, fontSize: 12, padding: '2px 8px' }}
+                      style={{ height: 26, width: 84, fontSize: 12, padding: '2px 7px' }}
                     />
                   </div>
 
@@ -943,7 +1042,7 @@ export function NotesView({
                           className={editorMode === 'rich' ? 'active' : ''}
                           onClick={() => setEditorMode('rich')}
                           style={{ height: 22, padding: '0 7px', fontSize: 11.5 }}
-                          title="Rich WYSIWYG + Live Markdown"
+                          title="Rich mode (highlight text to format)"
                         >
                           Rich
                         </button>
@@ -964,16 +1063,55 @@ export function NotesView({
                           title="Side-by-side Source + Preview"
                         >
                           <Columns2 size={11} />
-                          <span>Split</span>
                         </button>
                       </div>
+                    )}
+
+                    {selected.extension === 'md' && editorMode === 'rich' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={
+                            showFullToolbar
+                              ? { borderColor: 'var(--accent)', color: 'var(--accent)', padding: '0 7px' }
+                              : { padding: '0 7px' }
+                          }
+                          onClick={() => setShowFullToolbar((v) => !v)}
+                          title={showFullToolbar ? 'Hide formatting bar (highlight text to format)' : 'Show full formatting bar'}
+                          aria-label="Toggle full formatting bar"
+                          aria-pressed={showFullToolbar}
+                        >
+                          <Type size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '0 7px' }}
+                          onClick={() => richEditorRef.current?.openSlashMenu()}
+                          title="Insert block (/)"
+                          aria-label="Insert block"
+                        >
+                          <Wand2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ padding: '0 7px' }}
+                          onClick={() => richEditorRef.current?.pickImage()}
+                          title="Insert image (or paste screenshot Ctrl+V)"
+                          aria-label="Insert image"
+                        >
+                          <ImagePlus size={13} />
+                        </button>
+                      </>
                     )}
 
                     <button
                       type="button"
                       className="btn btn-sm"
                       onClick={toggleReadableWidth}
-                      title={readableWidth ? 'Switch to full editor width' : 'Readable line length (72ch)'}
+                      title={readableWidth ? 'Full editor width' : 'Readable width (72ch)'}
                       aria-label="Toggle readable line width"
                       style={readableWidth ? { borderColor: 'var(--accent)', color: 'var(--accent)', padding: '0 7px' } : { padding: '0 7px' }}
                     >
@@ -987,7 +1125,7 @@ export function NotesView({
                         await flushPendingSave()
                         await onSaveNote(selected.id, { pinned: !selected.pinned })
                       }}
-                      title={selected.pinned ? 'Unpin note' : 'Pin note to top'}
+                      title={selected.pinned ? 'Unpin note' : 'Pin note'}
                       aria-label={selected.pinned ? 'Unpin note' : 'Pin note'}
                     >
                       {selected.pinned ? <PinOff size={13} /> : <Pin size={13} />}
@@ -997,7 +1135,7 @@ export function NotesView({
                       className="btn btn-sm"
                       style={{ padding: '0 7px' }}
                       onClick={() => onPopSticky(selected.id)}
-                      title="Pop this note out as a floating desktop Sticky Note"
+                      title="Pop out as floating Sticky Note"
                       aria-label="Pop out as floating sticky note"
                     >
                       <StickyNote size={13} style={{ color: 'var(--amber)' }} />
@@ -1005,29 +1143,32 @@ export function NotesView({
                     <button
                       type="button"
                       className="btn btn-sm"
-                      style={{ padding: '0 7px' }}
-                      onClick={() => void phourApi.openInOs(selected.filePath)}
-                      title="Open in default external app"
-                      aria-label="Open in external app"
+                      onClick={toggleFocusFullscreen}
+                      title={focusFullscreen ? 'Exit full-screen writing (Esc)' : 'Full-screen focus writing'}
+                      aria-label={focusFullscreen ? 'Exit full-screen writing' : 'Enter full-screen writing'}
+                      aria-pressed={focusFullscreen}
+                      style={focusFullscreen ? { borderColor: 'var(--accent)', color: 'var(--accent)', padding: '0 7px' } : { padding: '0 7px' }}
                     >
-                      <ExternalLink size={13} />
+                      {focusFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={toggleInspector}
-                      title={inspectorOpen ? 'Hide Outline & Backlinks panel' : 'Show Outline & Backlinks panel'}
-                      aria-label="Toggle outline and backlinks inspector"
-                      style={inspectorOpen ? { borderColor: 'var(--accent)', color: 'var(--accent)', padding: '0 7px' } : { padding: '0 7px' }}
-                    >
-                      {inspectorOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
-                    </button>
+                    {!focusFullscreen && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={toggleInspector}
+                        title={inspectorOpen ? 'Hide Outline & Backlinks' : 'Show Outline & Backlinks'}
+                        aria-label="Toggle outline and backlinks inspector"
+                        style={inspectorOpen ? { borderColor: 'var(--accent)', color: 'var(--accent)', padding: '0 7px' } : { padding: '0 7px' }}
+                      >
+                        {inspectorOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-sm btn-danger"
                       style={{ padding: '0 7px' }}
                       onClick={() => setPendingDeleteNote(selected)}
-                      title="Move note to Vault Trash"
+                      title="Move note to Trash"
                       aria-label="Delete note"
                     >
                       <Trash2 size={13} />
@@ -1056,6 +1197,7 @@ export function NotesView({
                     markdown={draftContent}
                     notes={notes}
                     readableWidth={readableWidth}
+                    showFullToolbar={showFullToolbar}
                     onChangeMarkdown={(nextMd) => {
                       setDraftContent(nextMd)
                       scheduleSave(selected.id, draftTitle, nextMd, draftFolder)
@@ -1183,7 +1325,7 @@ export function NotesView({
                       ))}
                     </div>
                   ) : (
-                    <div className="inspector-empty">Add headings (`#`, `##`, `###`) to build an outline.</div>
+                    <div className="inspector-empty">None</div>
                   )}
                 </div>
 
@@ -1213,9 +1355,7 @@ export function NotesView({
                       ))}
                     </div>
                   ) : (
-                    <div className="inspector-empty">
-                      No other notes link to <span className="mono">[[{draftTitle || selected.title}]]</span> yet.
-                    </div>
+                    <div className="inspector-empty">None</div>
                   )}
                 </div>
 
@@ -1223,7 +1363,7 @@ export function NotesView({
                 <div className="inspector-section">
                   <div className="inspector-heading">
                     <ArrowUpRight size={13} style={{ color: 'var(--emerald)' }} />
-                    <span>Outgoing Links</span>
+                    <span>Links</span>
                     <span className="inspector-count">{outgoingLinks.length}</span>
                   </div>
                   {outgoingLinks.length > 0 ? (
@@ -1242,16 +1382,16 @@ export function NotesView({
                           title={note ? `Open "${note.title}"` : `Create & open "${target}"`}
                         >
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            [[{target}]]
+                            {target}
                           </span>
                           <span style={{ marginLeft: 'auto', fontSize: 10.5, opacity: 0.7 }}>
-                            {note ? 'Open' : 'Create'}
+                            {note ? 'Open' : '+'}
                           </span>
                         </button>
                       ))}
                     </div>
                   ) : (
-                    <div className="inspector-empty">Type `[[` inside your note to link vault notes.</div>
+                    <div className="inspector-empty">None</div>
                   )}
                 </div>
 
@@ -1281,7 +1421,7 @@ export function NotesView({
                       ))}
                     </div>
                   ) : (
-                    <div className="inspector-empty">Use `#tag` anywhere in your note to categorize it.</div>
+                    <div className="inspector-empty">None</div>
                   )}
                 </div>
 

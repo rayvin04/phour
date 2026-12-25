@@ -688,6 +688,23 @@ html[data-theme='light'] .file-pill-img {
   grid-template-columns: 252px minmax(0, 1fr) 248px;
 }
 
+.notes-workbench.no-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.notes-workbench.no-list.has-inspector {
+  grid-template-columns: minmax(0, 1fr) 248px;
+}
+
+.notes-workbench.focus-fullscreen {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(100vh - 88px);
+}
+
+.notes-workbench.focus-fullscreen > .card {
+  min-height: calc(100vh - 88px);
+}
+
 .notes-inspector {
   position: sticky;
   top: 0;
@@ -804,6 +821,34 @@ html[data-theme='light'] .file-pill-img {
   gap: 10px;
   flex: 1;
   min-height: 420px;
+}
+
+/* Floating Icon-Only Selection Bubble Menu (appears on text highlight) */
+.note-bubble-menu {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-pop);
+  backdrop-filter: blur(12px);
+  animation: bubblePopIn 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bubblePopIn {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
 }
 
 .note-toolbar {

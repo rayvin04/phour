@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.3.1] — Distraction-Free Notes: Highlight-to-Format Bubble Bar, Full-Screen Focus & Clean Outlines
+- **Highlight-to-Format Floating Icon Bubble Bar:** Removed the permanent 2-row formatting toolbar by default so your writing surface stays calm and distraction-free — simply **highlight any text** to reveal a sleek floating icon-only formatting bar (Headings H1–H3, Bold, Italic, Underline, Strike, Highlight, Inline Code, Align, Checklist, Quote, Link), or click the `Type` icon anytime to pin the full toolbar.
+- **Toggleable Notes List Sidebar & 1-Click Full-Screen Writing:** Collapse the left Notes list panel (`PanelLeftClose` / `PanelLeftOpen`) independently or click **Full-Screen Focus** (`Maximize2` / `Esc`) to hide the app sidebar, hero banner, filters, notes list, and inspector for pure full-screen writing.
+- **Cleaner Outlines, Excerpts & Quiet Inspector:** Stripped `++`, `==`, `~~`, and raw Markdown markers from Outline headings and note list excerpts, fixed template starter bullets, and removed verbose empty-state helper text from the right Inspector.
+
 ## [1.3.0] — Obsidian Knowledge Graph, Daily Notes, Templates, Inline Images & Vault Search
 - **Interactive Vault Knowledge Graph (`Notes → Graph`):** Force-directed HiDPI canvas visualizing all notes, `[[wikilinks]]`, `#tags`, uncreated ghost links, and orphan notes — drag nodes, pan/zoom, filter/highlight in real time, and click any node to jump straight to that note.
 - **1-Click Daily Notes (`Ctrl+Shift+D`) & Note Templates:** Automatically opens or creates `Daily/YYYY-MM-DD.md` pre-populated with your open tasks, plus a **Templates** menu (`Daily Note`, `Meeting Notes`, `Study Summary`, `Project Spec`, `Weekly Review`).

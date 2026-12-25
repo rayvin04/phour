@@ -25,6 +25,8 @@ export function extractHeadings(markdown: string): NoteHeading[] {
     if (!match) continue
     const level = match[1].length
     const text = match[2]
+      .replace(/<\/?u>/gi, '')
+      .replace(/\+\+|==|~~/g, '')
       .replace(/[*_`~]/g, '')
       .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => alias || target)
       .replace(/&amp;/g, '&')

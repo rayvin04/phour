@@ -65,6 +65,9 @@ const CODE_LANGUAGES = [
 export interface RichNoteEditorHandle {
   scrollToHeading: (index: number) => void
   insertWikilink: (noteTitle: string) => void
+  pickImage: () => void
+  openSlashMenu: () => void
+  openWikiMenu: () => void
   getHtml: () => string
 }
 
@@ -73,6 +76,7 @@ interface RichNoteEditorProps {
   markdown: string
   notes: NoteItem[]
   readableWidth: boolean
+  showFullToolbar: boolean
   onChangeMarkdown: (nextMarkdown: string) => void
   onBlurFlush: () => void
   onOpenWikilink: (targetTitle: string) => void
@@ -204,7 +208,7 @@ function ToolbarBtn({
 
 export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorProps>(
   function RichNoteEditor(
-    { noteId, markdown, notes, readableWidth, onChangeMarkdown, onBlurFlush, onOpenWikilink },
+    { noteId, markdown, notes, readableWidth, showFullToolbar, onChangeMarkdown, onBlurFlush, onOpenWikilink },
     ref,
   ) {
     const [, forceRender] = useState(0)
@@ -218,6 +222,7 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
 
     const [linkPromptOpen, setLinkPromptOpen] = useState(false)
     const [linkUrlDraft, setLinkUrlDraft] = useState('')
+    const [bubblePos, setBubblePos] = useState<{ top: number; left: number } | null>(null)
 
     const lastEmittedRef = useRef<string>(markdown)
     const editorRootRef = useRef<HTMLDivElement | null>(null)
@@ -382,10 +387,14 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
           onChangeMarkdown(next)
           forceRender((n) => n + 1)
         },
-        onSelectionUpdate: () => {
+        onSelectionUpdate: ({ editor: cur }) => {
           forceRender((n) => n + 1)
+          updateBubblePosition(cur)
         },
         onBlur: () => {
+          window.setTimeout(() => {
+            if (!linkPromptOpen) setBubblePos(null)
+          }, 140)
           onBlurFlush()
         },
       },
@@ -460,6 +469,31 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
       }
     }
 
+    const updateBubblePosition = (cur: Editor) => {
+      const root = editorRootRef.current
+      if (!root || cur.isDestroyed) {
+        setBubblePos(null)
+        return
+      }
+      const { from, to, empty } = cur.state.selection
+      if (empty || cur.isActive('codeBlock') || cur.isActive('image')) {
+        setBubblePos(null)
+        return
+      }
+      try {
+        const start = cur.view.coordsAtPos(from)
+        const end = cur.view.coordsAtPos(to)
+        const rootRect = root.getBoundingClientRect()
+        const centerX = (start.left + end.right) / 2 - rootRect.left
+        const topY = Math.min(start.top, end.top) - rootRect.top - 46
+        const clampedLeft = Math.max(156, Math.min(rootRect.width - 156, centerX))
+        const clampedTop = Math.max(4, topY)
+        setBubblePos({ top: clampedTop, left: clampedLeft })
+      } catch {
+        setBubblePos(null)
+      }
+    }
+
     useImperativeHandle(
       ref,
       () => ({
@@ -473,6 +507,19 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
         insertWikilink: (noteTitle: string) => {
           if (!editor) return
           editor.chain().focus().insertContent(`[[${noteTitle}]] `).run()
+        },
+        pickImage: () => {
+          void triggerPickImage()
+        },
+        openSlashMenu: () => {
+          setSlashQuery('')
+          setSlashIdx(0)
+          setSlashOpen(true)
+        },
+        openWikiMenu: () => {
+          setWikiQuery('')
+          setWikiIdx(0)
+          setWikiOpen(true)
         },
         getHtml: () => editor?.getHTML() ?? '',
       }),
@@ -570,7 +617,133 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
 
     return (
       <div className="rich-note-wrap" ref={editorRootRef}>
-        {/* Google Docs + Obsidian Formatting Toolbar */}
+        {/* Floating Icon-Only Selection Bubble Menu (appears automatically when text is highlighted) */}
+        {bubblePos && (
+          <div
+            className="note-bubble-menu"
+            role="toolbar"
+            aria-label="Text selection formatting"
+            style={{ top: bubblePos.top, left: bubblePos.left }}
+          >
+            <ToolbarBtn
+              label="Heading 1"
+              active={editor.isActive('heading', { level: 1 })}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+            >
+              <Heading1 size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Heading 2"
+              active={editor.isActive('heading', { level: 2 })}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+            >
+              <Heading2 size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Heading 3"
+              active={editor.isActive('heading', { level: 3 })}
+              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+            >
+              <Heading3 size={14} />
+            </ToolbarBtn>
+
+            <span className="note-tb-sep" aria-hidden="true" />
+
+            <ToolbarBtn
+              label="Bold (Ctrl+B)"
+              active={editor.isActive('bold')}
+              onClick={() => editor.chain().focus().toggleBold().run()}
+            >
+              <Bold size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Italic (Ctrl+I)"
+              active={editor.isActive('italic')}
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+            >
+              <Italic size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Underline (Ctrl+U)"
+              active={editor.isActive('underline')}
+              onClick={() => editor.chain().focus().toggleUnderline().run()}
+            >
+              <UnderlineIcon size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Strikethrough"
+              active={editor.isActive('strike')}
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+            >
+              <Strikethrough size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Highlight"
+              active={editor.isActive('highlight')}
+              onClick={() => editor.chain().focus().toggleHighlight().run()}
+            >
+              <Highlighter size={14} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Inline code"
+              active={editor.isActive('code')}
+              onClick={() => editor.chain().focus().toggleCode().run()}
+            >
+              <Code size={14} />
+            </ToolbarBtn>
+
+            <span className="note-tb-sep" aria-hidden="true" />
+
+            <ToolbarBtn
+              label="Align left"
+              active={editor.isActive({ textAlign: 'left' })}
+              onClick={() => editor.chain().focus().setTextAlign('left').run()}
+            >
+              <AlignLeft size={13} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Align center"
+              active={editor.isActive({ textAlign: 'center' })}
+              onClick={() => editor.chain().focus().setTextAlign('center').run()}
+            >
+              <AlignCenter size={13} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Align right"
+              active={editor.isActive({ textAlign: 'right' })}
+              onClick={() => editor.chain().focus().setTextAlign('right').run()}
+            >
+              <AlignRight size={13} />
+            </ToolbarBtn>
+
+            <span className="note-tb-sep" aria-hidden="true" />
+
+            <ToolbarBtn
+              label="Checklist"
+              active={editor.isActive('taskList')}
+              onClick={() => editor.chain().focus().toggleTaskList().run()}
+            >
+              <CheckSquare size={13} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Quote"
+              active={editor.isActive('blockquote')}
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+            >
+              <Quote size={13} />
+            </ToolbarBtn>
+            <ToolbarBtn
+              label="Insert hyperlink"
+              active={editor.isActive('link')}
+              onClick={openLinkPrompt}
+            >
+              <Link2 size={13} />
+            </ToolbarBtn>
+          </div>
+        )}
+
+        {/* Optional Pinned Full Formatting Bar (hidden by default for distraction-free writing) */}
+        {showFullToolbar && (
         <div className="note-toolbar" role="toolbar" aria-label="Document formatting">
           <ToolbarBtn
             label="Undo (Ctrl+Z)"
@@ -796,6 +969,7 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
             </>
           )}
         </div>
+        )}
 
         {/* Inline Hyperlink Bar */}
         {linkPromptOpen && (
