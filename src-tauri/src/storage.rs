@@ -1,8 +1,9 @@
 use crate::models::{
-    AppSettings, CanvasCard, CreateCanvasCardInput, CreateFocusSessionInput, CreateHabitInput,
-    CreateNoteInput, CreateTaskInput, FocusSession, Habit, MountedFolder, NoteItem, OpenedFile,
-    Profile, ProfilesState, StickyWindowState, Subtask, SyncLink, Task, TrashedNote,
-    UpdateCanvasCardInput, UpdateNoteInput, UpdateTaskInput,
+    AppSettings, CanvasCard, CanvasEdge, CreateCanvasCardInput, CreateCanvasEdgeInput,
+    CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, FocusSession,
+    Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState, StickyWindowState, Subtask,
+    SyncLink, Task, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
+    UpdateTaskInput,
 };
 use chrono::{Local, NaiveDate, Utc};
 use directories::UserDirs;
@@ -224,6 +225,7 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
 
         CREATE TABLE IF NOT EXISTS canvas_cards (
             id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL DEFAULT 'card',
             title TEXT NOT NULL DEFAULT 'Untitled card',
             content TEXT NOT NULL DEFAULT '',
             color TEXT NOT NULL DEFAULT 'default',
@@ -232,6 +234,18 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
             width REAL NOT NULL DEFAULT 260,
             height REAL NOT NULL DEFAULT 180,
             image_path TEXT,
+            linked_note_id TEXT,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS canvas_edges (
+            id TEXT PRIMARY KEY,
+            from_card_id TEXT NOT NULL,
+            to_card_id TEXT NOT NULL,
+            from_side TEXT NOT NULL DEFAULT 'right',
+            to_side TEXT NOT NULL DEFAULT 'left',
+            label TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT 'default',
             updated_at TEXT NOT NULL
         );
 
@@ -249,6 +263,8 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
     let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN folder TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE canvas_cards ADD COLUMN image_path TEXT", []);
+    let _ = conn.execute("ALTER TABLE canvas_cards ADD COLUMN kind TEXT NOT NULL DEFAULT 'card'", []);
+    let _ = conn.execute("ALTER TABLE canvas_cards ADD COLUMN linked_note_id TEXT", []);
     let _ = conn.execute("ALTER TABLE tasks ADD COLUMN recurrence TEXT", []);
     let _ = conn.execute("ALTER TABLE tasks ADD COLUMN linked_note_id TEXT", []);
     Ok(conn)
@@ -2028,26 +2044,60 @@ fn save_canvas_image_to_vault(
     Ok(None)
 }
 
+fn normalize_canvas_kind(raw: Option<&str>, has_image: bool, has_note: bool) -> String {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("frame") => "frame".to_string(),
+        Some("note") => "note".to_string(),
+        Some("image") => "image".to_string(),
+        Some("card") => "card".to_string(),
+        _ => {
+            if has_image {
+                "image".to_string()
+            } else if has_note {
+                "note".to_string()
+            } else {
+                "card".to_string()
+            }
+        }
+    }
+}
+
+fn normalize_edge_side(raw: Option<&str>, fallback: &str) -> String {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("top") => "top".to_string(),
+        Some("right") => "right".to_string(),
+        Some("bottom") => "bottom".to_string(),
+        Some("left") => "left".to_string(),
+        _ => fallback.to_string(),
+    }
+}
+
 pub fn list_canvas_cards(conn: &Connection) -> Result<Vec<CanvasCard>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, content, color, x, y, width, height, image_path, updated_at
+            "SELECT id, COALESCE(kind, 'card'), title, content, color, x, y, width, height, image_path, linked_note_id, updated_at
              FROM canvas_cards ORDER BY updated_at ASC",
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |r| {
+            let image_path: Option<String> = r.get(9)?;
+            let linked_note_id: Option<String> = r.get(10)?;
+            let raw_kind: String = r.get(1)?;
+            let kind = normalize_canvas_kind(Some(&raw_kind), image_path.is_some(), linked_note_id.is_some());
             Ok(CanvasCard {
                 id: r.get(0)?,
-                title: r.get(1)?,
-                content: r.get(2)?,
-                color: r.get(3)?,
-                x: r.get(4)?,
-                y: r.get(5)?,
-                width: r.get(6)?,
-                height: r.get(7)?,
-                image_path: r.get(8)?,
-                updated_at: r.get(9)?,
+                kind,
+                title: r.get(2)?,
+                content: r.get(3)?,
+                color: r.get(4)?,
+                x: r.get(5)?,
+                y: r.get(6)?,
+                width: r.get(7)?,
+                height: r.get(8)?,
+                image_path,
+                linked_note_id,
+                updated_at: r.get(11)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -2070,29 +2120,47 @@ pub fn create_canvas_card(
         input.source_image_path.as_deref(),
         input.image_data_url.as_deref(),
     )?;
+    let linked_note_id = input
+        .linked_note_id
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let kind = normalize_canvas_kind(
+        input.kind.as_deref(),
+        saved_image.is_some(),
+        linked_note_id.is_some(),
+    );
+    let default_title = match kind.as_str() {
+        "image" => "Image",
+        "frame" => "Group Frame",
+        "note" => "Linked Note",
+        _ => "New card",
+    };
+    let (default_w, default_h) = match kind.as_str() {
+        "frame" => (528.0, 360.0),
+        "image" => (312.0, 264.0),
+        "note" => (312.0, 240.0),
+        _ => (260.0, 180.0),
+    };
     let card = CanvasCard {
         id: id.clone(),
-        title: input.title.unwrap_or_else(|| {
-            if saved_image.is_some() {
-                "Image".to_string()
-            } else {
-                "New card".to_string()
-            }
-        }),
+        kind,
+        title: input.title.unwrap_or_else(|| default_title.to_string()),
         content: input.content.unwrap_or_default(),
         color: input.color.unwrap_or_else(|| "default".to_string()),
         x: input.x,
         y: input.y,
-        width: input.width.unwrap_or(if saved_image.is_some() { 312.0 } else { 260.0 }),
-        height: input.height.unwrap_or(if saved_image.is_some() { 264.0 } else { 180.0 }),
+        width: input.width.unwrap_or(default_w),
+        height: input.height.unwrap_or(default_h),
         image_path: saved_image,
+        linked_note_id,
         updated_at: now.clone(),
     };
     conn.execute(
-        "INSERT INTO canvas_cards (id, title, content, color, x, y, width, height, image_path, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO canvas_cards (id, kind, title, content, color, x, y, width, height, image_path, linked_note_id, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             card.id,
+            card.kind,
             card.title,
             card.content,
             card.color,
@@ -2101,6 +2169,7 @@ pub fn create_canvas_card(
             card.width,
             card.height,
             card.image_path,
+            card.linked_note_id,
             card.updated_at
         ],
     )
@@ -2115,21 +2184,23 @@ pub fn update_canvas_card(
 ) -> Result<CanvasCard, String> {
     let existing = conn
         .query_row(
-            "SELECT id, title, content, color, x, y, width, height, image_path, updated_at
+            "SELECT id, COALESCE(kind, 'card'), title, content, color, x, y, width, height, image_path, linked_note_id, updated_at
              FROM canvas_cards WHERE id = ?1",
             params![input.id],
             |r| {
                 Ok(CanvasCard {
                     id: r.get(0)?,
-                    title: r.get(1)?,
-                    content: r.get(2)?,
-                    color: r.get(3)?,
-                    x: r.get(4)?,
-                    y: r.get(5)?,
-                    width: r.get(6)?,
-                    height: r.get(7)?,
-                    image_path: r.get(8)?,
-                    updated_at: r.get(9)?,
+                    kind: r.get(1)?,
+                    title: r.get(2)?,
+                    content: r.get(3)?,
+                    color: r.get(4)?,
+                    x: r.get(5)?,
+                    y: r.get(6)?,
+                    width: r.get(7)?,
+                    height: r.get(8)?,
+                    image_path: r.get(9)?,
+                    linked_note_id: r.get(10)?,
+                    updated_at: r.get(11)?,
                 })
             },
         )
@@ -2143,8 +2214,21 @@ pub fn update_canvas_card(
         input.image_data_url.as_deref(),
     )?;
 
+    let next_image = replaced_image.or(existing.image_path);
+    let next_linked_note = match input.linked_note_id {
+        Some(v) if v.trim().is_empty() => None,
+        Some(v) => Some(v.trim().to_string()),
+        None => existing.linked_note_id,
+    };
+    let next_kind = normalize_canvas_kind(
+        input.kind.as_deref().or(Some(existing.kind.as_str())),
+        next_image.is_some(),
+        next_linked_note.is_some(),
+    );
+
     let updated = CanvasCard {
         id: existing.id,
+        kind: next_kind,
         title: input.title.unwrap_or(existing.title),
         content: input.content.unwrap_or(existing.content),
         color: input.color.unwrap_or(existing.color),
@@ -2152,15 +2236,17 @@ pub fn update_canvas_card(
         y: input.y.unwrap_or(existing.y),
         width: input.width.unwrap_or(existing.width),
         height: input.height.unwrap_or(existing.height),
-        image_path: replaced_image.or(existing.image_path),
+        image_path: next_image,
+        linked_note_id: next_linked_note,
         updated_at: now_iso(),
     };
     conn.execute(
         "UPDATE canvas_cards
-         SET title = ?2, content = ?3, color = ?4, x = ?5, y = ?6, width = ?7, height = ?8, image_path = ?9, updated_at = ?10
+         SET kind = ?2, title = ?3, content = ?4, color = ?5, x = ?6, y = ?7, width = ?8, height = ?9, image_path = ?10, linked_note_id = ?11, updated_at = ?12
          WHERE id = ?1",
         params![
             updated.id,
+            updated.kind,
             updated.title,
             updated.content,
             updated.color,
@@ -2169,6 +2255,7 @@ pub fn update_canvas_card(
             updated.width,
             updated.height,
             updated.image_path,
+            updated.linked_note_id,
             updated.updated_at
         ],
     )
@@ -2189,6 +2276,11 @@ pub fn delete_canvas_card(conn: &Connection, vault_path: &Path, id: &str) -> Res
 
     conn.execute("DELETE FROM canvas_cards WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
+    conn.execute(
+        "DELETE FROM canvas_edges WHERE from_card_id = ?1 OR to_card_id = ?1",
+        params![id],
+    )
+    .map_err(|e| e.to_string())?;
 
     // Only clean up Phour's own copied vault asset — never touch external PC files
     if let Some(img) = image_path {
@@ -2198,6 +2290,144 @@ pub fn delete_canvas_card(conn: &Connection, vault_path: &Path, id: &str) -> Res
             let _ = fs::remove_file(img_path);
         }
     }
+    Ok(())
+}
+
+pub fn list_canvas_edges(conn: &Connection) -> Result<Vec<CanvasEdge>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, from_card_id, to_card_id, from_side, to_side, label, color, updated_at
+             FROM canvas_edges ORDER BY updated_at ASC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(CanvasEdge {
+                id: r.get(0)?,
+                from_card_id: r.get(1)?,
+                to_card_id: r.get(2)?,
+                from_side: r.get(3)?,
+                to_side: r.get(4)?,
+                label: r.get(5)?,
+                color: r.get(6)?,
+                updated_at: r.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+pub fn create_canvas_edge(
+    conn: &Connection,
+    input: CreateCanvasEdgeInput,
+) -> Result<CanvasEdge, String> {
+    if input.from_card_id.trim().is_empty() || input.to_card_id.trim().is_empty() {
+        return Err("Edge endpoints cannot be empty".to_string());
+    }
+    if input.from_card_id == input.to_card_id {
+        return Err("Cannot connect a card to itself".to_string());
+    }
+    let id = Uuid::new_v4().to_string();
+    let now = now_iso();
+    let edge = CanvasEdge {
+        id: id.clone(),
+        from_card_id: input.from_card_id,
+        to_card_id: input.to_card_id,
+        from_side: normalize_edge_side(input.from_side.as_deref(), "right"),
+        to_side: normalize_edge_side(input.to_side.as_deref(), "left"),
+        label: input.label.unwrap_or_default().trim().to_string(),
+        color: input.color.unwrap_or_else(|| "default".to_string()),
+        updated_at: now,
+    };
+    conn.execute(
+        "INSERT INTO canvas_edges (id, from_card_id, to_card_id, from_side, to_side, label, color, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            edge.id,
+            edge.from_card_id,
+            edge.to_card_id,
+            edge.from_side,
+            edge.to_side,
+            edge.label,
+            edge.color,
+            edge.updated_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(edge)
+}
+
+pub fn update_canvas_edge(
+    conn: &Connection,
+    input: UpdateCanvasEdgeInput,
+) -> Result<CanvasEdge, String> {
+    let existing = conn
+        .query_row(
+            "SELECT id, from_card_id, to_card_id, from_side, to_side, label, color, updated_at
+             FROM canvas_edges WHERE id = ?1",
+            params![input.id],
+            |r| {
+                Ok(CanvasEdge {
+                    id: r.get(0)?,
+                    from_card_id: r.get(1)?,
+                    to_card_id: r.get(2)?,
+                    from_side: r.get(3)?,
+                    to_side: r.get(4)?,
+                    label: r.get(5)?,
+                    color: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Canvas edge not found".to_string())?;
+
+    let updated = CanvasEdge {
+        id: existing.id,
+        from_card_id: existing.from_card_id,
+        to_card_id: existing.to_card_id,
+        from_side: input
+            .from_side
+            .as_deref()
+            .map(|s| normalize_edge_side(Some(s), &existing.from_side))
+            .unwrap_or(existing.from_side),
+        to_side: input
+            .to_side
+            .as_deref()
+            .map(|s| normalize_edge_side(Some(s), &existing.to_side))
+            .unwrap_or(existing.to_side),
+        label: input
+            .label
+            .map(|s| s.trim().to_string())
+            .unwrap_or(existing.label),
+        color: input.color.unwrap_or(existing.color),
+        updated_at: now_iso(),
+    };
+    conn.execute(
+        "UPDATE canvas_edges
+         SET from_side = ?2, to_side = ?3, label = ?4, color = ?5, updated_at = ?6
+         WHERE id = ?1",
+        params![
+            updated.id,
+            updated.from_side,
+            updated.to_side,
+            updated.label,
+            updated.color,
+            updated.updated_at
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(updated)
+}
+
+pub fn delete_canvas_edge(conn: &Connection, id: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM canvas_edges WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -2585,6 +2815,7 @@ mod tests {
             &conn,
             &vault,
             CreateCanvasCardInput {
+                kind: None,
                 title: Some("Moodboard".to_string()),
                 content: None,
                 color: Some("violet".to_string()),
@@ -2594,6 +2825,7 @@ mod tests {
                 height: Some(240.0),
                 source_image_path: Some(ext_src.to_string_lossy().to_string()),
                 image_data_url: None,
+                linked_note_id: None,
             },
         )
         .expect("create image card");
@@ -2699,6 +2931,106 @@ mod tests {
         assert_eq!(next_open.due_date.as_deref(), Some("2027-01-01"));
         assert_eq!(next_open.recurrence.as_deref(), Some("weekly"));
         assert_eq!(next_open.linked_note_id.as_deref(), Some("note-123"));
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn canvas_edges_and_note_embeds_cascade_cleanly_on_card_delete() {
+        let vault = temp_vault("canvas-v2");
+        let conn = open_profile_db(&vault).expect("open db");
+
+        let frame = create_canvas_card(
+            &conn,
+            &vault,
+            CreateCanvasCardInput {
+                kind: Some("frame".to_string()),
+                title: Some("Architecture".to_string()),
+                content: None,
+                color: Some("violet".to_string()),
+                x: 24.0,
+                y: 24.0,
+                width: Some(560.0),
+                height: Some(360.0),
+                source_image_path: None,
+                image_data_url: None,
+                linked_note_id: None,
+            },
+        )
+        .expect("create frame");
+        assert_eq!(frame.kind, "frame");
+
+        let note_card = create_canvas_card(
+            &conn,
+            &vault,
+            CreateCanvasCardInput {
+                kind: Some("note".to_string()),
+                title: Some("Welcome to Phour".to_string()),
+                content: None,
+                color: Some("default".to_string()),
+                x: 72.0,
+                y: 96.0,
+                width: None,
+                height: None,
+                source_image_path: None,
+                image_data_url: None,
+                linked_note_id: Some("note-abc".to_string()),
+            },
+        )
+        .expect("create note card");
+        assert_eq!(note_card.kind, "note");
+        assert_eq!(note_card.linked_note_id.as_deref(), Some("note-abc"));
+
+        let idea_card = create_canvas_card(
+            &conn,
+            &vault,
+            CreateCanvasCardInput {
+                kind: None,
+                title: Some("Next step".to_string()),
+                content: Some("Ship v1.6".to_string()),
+                color: None,
+                x: 420.0,
+                y: 120.0,
+                width: None,
+                height: None,
+                source_image_path: None,
+                image_data_url: None,
+                linked_note_id: None,
+            },
+        )
+        .expect("create idea card");
+
+        let edge = create_canvas_edge(
+            &conn,
+            CreateCanvasEdgeInput {
+                from_card_id: note_card.id.clone(),
+                to_card_id: idea_card.id.clone(),
+                from_side: Some("right".to_string()),
+                to_side: Some("left".to_string()),
+                label: Some("feeds".to_string()),
+                color: Some("violet".to_string()),
+            },
+        )
+        .expect("create edge");
+        assert_eq!(edge.label, "feeds");
+
+        let updated = update_canvas_edge(
+            &conn,
+            UpdateCanvasEdgeInput {
+                id: edge.id.clone(),
+                from_side: None,
+                to_side: None,
+                label: Some("drives".to_string()),
+                color: None,
+            },
+        )
+        .expect("update edge");
+        assert_eq!(updated.label, "drives");
+        assert_eq!(list_canvas_edges(&conn).expect("list edges").len(), 1);
+
+        // Deleting an endpoint card must cascade-delete connected edges
+        delete_canvas_card(&conn, &vault, &idea_card.id).expect("delete card");
+        assert!(list_canvas_edges(&conn).expect("edges empty").is_empty());
 
         let _ = fs::remove_dir_all(&vault);
     }

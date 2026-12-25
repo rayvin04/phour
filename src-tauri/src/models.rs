@@ -292,6 +292,7 @@ pub struct SyncDiffSummary {
 #[serde(rename_all = "camelCase")]
 pub struct CanvasCard {
     pub id: String,
+    pub kind: String, // "card" | "image" | "note" | "frame"
     pub title: String,
     pub content: String,
     pub color: String,
@@ -300,12 +301,14 @@ pub struct CanvasCard {
     pub width: f64,
     pub height: f64,
     pub image_path: Option<String>,
+    pub linked_note_id: Option<String>,
     pub updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateCanvasCardInput {
+    pub kind: Option<String>,
     pub title: Option<String>,
     pub content: Option<String>,
     pub color: Option<String>,
@@ -315,12 +318,14 @@ pub struct CreateCanvasCardInput {
     pub height: Option<f64>,
     pub source_image_path: Option<String>,
     pub image_data_url: Option<String>,
+    pub linked_note_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateCanvasCardInput {
     pub id: String,
+    pub kind: Option<String>,
     pub title: Option<String>,
     pub content: Option<String>,
     pub color: Option<String>,
@@ -330,6 +335,41 @@ pub struct UpdateCanvasCardInput {
     pub height: Option<f64>,
     pub source_image_path: Option<String>,
     pub image_data_url: Option<String>,
+    pub linked_note_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasEdge {
+    pub id: String,
+    pub from_card_id: String,
+    pub to_card_id: String,
+    pub from_side: String, // "top" | "right" | "bottom" | "left"
+    pub to_side: String,
+    pub label: String,
+    pub color: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCanvasEdgeInput {
+    pub from_card_id: String,
+    pub to_card_id: String,
+    pub from_side: Option<String>,
+    pub to_side: Option<String>,
+    pub label: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCanvasEdgeInput {
+    pub id: String,
+    pub from_side: Option<String>,
+    pub to_side: Option<String>,
+    pub label: Option<String>,
+    pub color: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,46 +1,145 @@
-import { Grid3x3, ImagePlus, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowUpRight,
+  Download,
+  FileJson,
+  FileText,
+  Frame,
+  Grid3x3,
+  Image as ImageIcon,
+  ImagePlus,
+  Link2,
+  Maximize2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import {
+  buildCurvedEdgePath,
+  chooseBestSides,
+  computeCanvasBounds,
+  exportCanvasToJson,
+  findCardsInsideFrame,
+  getPortPoint,
+  type RectFrame,
+  renderCanvasToPngDataUrl,
+} from '@/lib/canvas-geometry'
 import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
-import type { CanvasCard } from '@/types/phour'
+import type { CanvasCard, CanvasEdge, CanvasEdgeSide, NoteItem } from '@/types/phour'
 
 interface CanvasViewProps {
   cards: CanvasCard[]
+  edges: CanvasEdge[]
+  notes: NoteItem[]
   onCardsChanged: () => Promise<void>
+  onEdgesChanged: () => Promise<void>
+  onOpenNote?: (noteId: string) => void
 }
 
 const GRID_SIZE = 24
+const PORTS: CanvasEdgeSide[] = ['top', 'right', 'bottom', 'left']
 
-const CARD_COLORS: { id: string; label: string; bg: string; border: string }[] = [
-  { id: 'default', label: 'Slate', bg: 'var(--bg-surface)', border: 'var(--border-strong)' },
-  { id: 'violet', label: 'Orchid', bg: 'rgba(113, 84, 216, 0.14)', border: 'rgba(161, 140, 191, 0.45)' },
-  { id: 'amber', label: 'Amber', bg: 'rgba(245, 158, 11, 0.12)', border: 'rgba(245, 158, 11, 0.4)' },
-  { id: 'emerald', label: 'Sage', bg: 'rgba(16, 185, 129, 0.12)', border: 'rgba(16, 185, 129, 0.38)' },
-  { id: 'rose', label: 'Rose', bg: 'rgba(244, 63, 94, 0.12)', border: 'rgba(244, 63, 94, 0.38)' },
+const CARD_COLORS: { id: string; label: string; bg: string; frameBg: string; border: string; edge: string }[] = [
+  {
+    id: 'default',
+    label: 'Slate',
+    bg: 'var(--bg-surface)',
+    frameBg: 'rgba(148, 163, 184, 0.06)',
+    border: 'var(--border-strong)',
+    edge: '#94a3b8',
+  },
+  {
+    id: 'violet',
+    label: 'Orchid',
+    bg: 'rgba(113, 84, 216, 0.14)',
+    frameBg: 'rgba(113, 84, 216, 0.08)',
+    border: 'rgba(161, 140, 191, 0.5)',
+    edge: '#a78bfa',
+  },
+  {
+    id: 'amber',
+    label: 'Amber',
+    bg: 'rgba(245, 158, 11, 0.12)',
+    frameBg: 'rgba(245, 158, 11, 0.07)',
+    border: 'rgba(245, 158, 11, 0.44)',
+    edge: '#fbbf24',
+  },
+  {
+    id: 'emerald',
+    label: 'Sage',
+    bg: 'rgba(16, 185, 129, 0.12)',
+    frameBg: 'rgba(16, 185, 129, 0.07)',
+    border: 'rgba(16, 185, 129, 0.42)',
+    edge: '#34d399',
+  },
+  {
+    id: 'rose',
+    label: 'Rose',
+    bg: 'rgba(244, 63, 94, 0.12)',
+    frameBg: 'rgba(244, 63, 94, 0.07)',
+    border: 'rgba(244, 63, 94, 0.42)',
+    edge: '#fb7185',
+  },
 ]
 
 function maybeSnap(val: number, enabled: boolean): number {
   return enabled ? Math.round(val / GRID_SIZE) * GRID_SIZE : Math.round(val)
 }
 
-export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
+function cleanNotePreview(md: string): string {
+  return md
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/\+\+(.+?)\+\+/g, '$1')
+    .replace(/==(.+?)==/g, '$1')
+    .replace(/~~(.+?)~~/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .trim()
+}
+
+export function CanvasView({
+  cards,
+  edges,
+  notes,
+  onCardsChanged,
+  onEdgesChanged,
+  onOpenNote,
+}: CanvasViewProps) {
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const [snapToGrid, setSnapToGrid] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<CanvasCard | null>(null)
-  const [draftFrames, setDraftFrames] = useState<
-    Record<string, { x: number; y: number; width: number; height: number }>
-  >({})
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
+  const [edgeLabelDraft, setEdgeLabelDraft] = useState('')
+  const [notePickerOpen, setNotePickerOpen] = useState(false)
+  const [notePickerQuery, setNotePickerQuery] = useState('')
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  const [draftFrames, setDraftFrames] = useState<Record<string, RectFrame>>({})
   const [draftEdits, setDraftEdits] = useState<Record<string, { title?: string; content?: string }>>({})
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
   const [dragOverBoard, setDragOverBoard] = useState(false)
+  const [connecting, setConnecting] = useState<{
+    fromCardId: string
+    fromSide: CanvasEdgeSide
+    cursorWorld: { x: number; y: number }
+    hoverCardId: string | null
+  } | null>(null)
+
   const boardRef = useRef<HTMLDivElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const loadedPathsRef = useRef<Set<string>>(new Set())
   const draftEditsRef = useRef(draftEdits)
   const cardsRef = useRef(cards)
+  const connectingRef = useRef(connecting)
   draftEditsRef.current = draftEdits
   cardsRef.current = cards
+  connectingRef.current = connecting
+
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
     | {
@@ -52,6 +151,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
         origY: number
         origW: number
         origH: number
+        groupedChildren: { id: string; origX: number; origY: number; origW: number; origH: number }[]
       }
     | {
         kind: 'resize'
@@ -65,6 +165,38 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
       }
     | null
   >(null)
+
+  const selectedEdge = useMemo(
+    () => edges.find((e) => e.id === selectedEdgeId) ?? null,
+    [edges, selectedEdgeId],
+  )
+
+  useEffect(() => {
+    setEdgeLabelDraft(selectedEdge?.label ?? '')
+  }, [selectedEdge?.id, selectedEdge?.label])
+
+  // Keyboard delete for selected edge & Escape to dismiss popovers
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (document.activeElement as HTMLElement | null)?.tagName
+      if (e.key === 'Escape') {
+        setSelectedEdgeId(null)
+        setNotePickerOpen(false)
+        setExportMenuOpen(false)
+        setConnecting(null)
+        return
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedEdgeId && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        e.preventDefault()
+        void phourApi.deleteCanvasEdge(selectedEdgeId).then(() => {
+          setSelectedEdgeId(null)
+          return onEdgesChanged()
+        })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedEdgeId, onEdgesChanged])
 
   // Flush any unsaved inline card title/body edits when switching away from Canvas
   useEffect(() => {
@@ -82,7 +214,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     }
   }, [])
 
-  // Load local image previews for canvas image cards without re-running on state updates
+  // Load local image previews for canvas image cards
   useEffect(() => {
     let cancelled = false
     for (const card of cards) {
@@ -109,6 +241,17 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     }
   }, [cards])
 
+  const getFrame = useCallback(
+    (card: CanvasCard): RectFrame =>
+      draftFrames[card.id] ?? {
+        x: card.x,
+        y: card.y,
+        width: card.width || (card.kind === 'frame' ? 528 : 264),
+        height: card.height || (card.kind === 'frame' ? 360 : 192),
+      },
+    [draftFrames],
+  )
+
   const readFileAsDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader()
@@ -123,6 +266,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
       const worldX = worldPos ? worldPos.x : (-pan.x + 96 + offset) / zoom
       const worldY = worldPos ? worldPos.y : (-pan.y + 96 + offset) / zoom
       await phourApi.createCanvasCard({
+        kind: 'image',
         title,
         content: '',
         color: 'default',
@@ -146,6 +290,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
       const worldX = (-pan.x + 96 + offset) / zoom
       const worldY = (-pan.y + 96 + offset) / zoom
       await phourApi.createCanvasCard({
+        kind: 'image',
         title: name,
         content: '',
         color: 'default',
@@ -186,6 +331,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
 
   const handleAddCardAt = async (worldX: number, worldY: number) => {
     await phourApi.createCanvasCard({
+      kind: 'card',
       title: 'Idea card',
       content: '',
       color: 'default',
@@ -204,6 +350,43 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     await handleAddCardAt(worldX, worldY)
   }
 
+  const handleAddFrame = async () => {
+    const offset = (cards.length % 4) * GRID_SIZE
+    const worldX = (-pan.x + 48 + offset) / zoom
+    const worldY = (-pan.y + 48 + offset) / zoom
+    await phourApi.createCanvasCard({
+      kind: 'frame',
+      title: 'Group Frame',
+      content: '',
+      color: 'violet',
+      x: Math.max(GRID_SIZE, maybeSnap(worldX, snapToGrid)),
+      y: Math.max(GRID_SIZE, maybeSnap(worldY, snapToGrid)),
+      width: 528,
+      height: 360,
+    })
+    await onCardsChanged()
+  }
+
+  const handleEmbedNote = async (note: NoteItem) => {
+    const offset = (cards.length % 6) * GRID_SIZE
+    const worldX = (-pan.x + 120 + offset) / zoom
+    const worldY = (-pan.y + 96 + offset) / zoom
+    await phourApi.createCanvasCard({
+      kind: 'note',
+      title: note.title,
+      content: '',
+      color: 'violet',
+      x: Math.max(GRID_SIZE, maybeSnap(worldX, snapToGrid)),
+      y: Math.max(GRID_SIZE, maybeSnap(worldY, snapToGrid)),
+      width: 312,
+      height: 240,
+      linkedNoteId: note.id,
+    })
+    setNotePickerOpen(false)
+    setNotePickerQuery('')
+    await onCardsChanged()
+  }
+
   const handleDeleteCard = async (id: string) => {
     await phourApi.deleteCanvasCard(id)
     setDraftFrames((prev) => {
@@ -211,7 +394,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
       delete next[id]
       return next
     })
-    await onCardsChanged()
+    await Promise.all([onCardsChanged(), onEdgesChanged()])
   }
 
   const handleColorChange = async (card: CanvasCard, color: string) => {
@@ -238,8 +421,19 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     await onCardsChanged()
   }
 
+  const clientToWorld = (clientX: number, clientY: number) => {
+    const rect = boardRef.current?.getBoundingClientRect()
+    if (!rect) return { x: 0, y: 0 }
+    return {
+      x: (clientX - rect.left - pan.x) / zoom,
+      y: (clientY - rect.top - pan.y) / zoom,
+    }
+  }
+
   const onBoardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.canvasBg) return
+    setSelectedEdgeId(null)
+    setExportMenuOpen(false)
     dragRef.current = {
       kind: 'pan',
       startX: e.clientX,
@@ -252,14 +446,24 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
 
   const onBoardDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.canvasBg) return
-    const rect = boardRef.current?.getBoundingClientRect()
-    if (!rect) return
-    const worldX = (e.clientX - rect.left - pan.x) / zoom - 120
-    const worldY = (e.clientY - rect.top - pan.y) / zoom - 60
-    void handleAddCardAt(worldX, worldY)
+    const world = clientToWorld(e.clientX, e.clientY)
+    void handleAddCardAt(world.x - 120, world.y - 60)
   }
 
   const onBoardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (connectingRef.current) {
+      const world = clientToWorld(e.clientX, e.clientY)
+      const hit = cards.find((c) => {
+        if (c.id === connectingRef.current?.fromCardId) return false
+        const f = getFrame(c)
+        return world.x >= f.x && world.x <= f.x + f.width && world.y >= f.y && world.y <= f.y + f.height
+      })
+      setConnecting((prev) =>
+        prev ? { ...prev, cursorWorld: world, hoverCardId: hit?.id ?? null } : null,
+      )
+      return
+    }
+
     const drag = dragRef.current
     if (!drag) return
     const dx = e.clientX - drag.startX
@@ -267,15 +471,28 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     if (drag.kind === 'pan') {
       setPan({ x: drag.origX + dx, y: drag.origY + dy })
     } else if (drag.kind === 'card') {
-      setDraftFrames((prev) => ({
-        ...prev,
-        [drag.cardId]: {
-          x: Math.round(drag.origX + dx / zoom),
-          y: Math.round(drag.origY + dy / zoom),
-          width: drag.origW,
-          height: drag.origH,
-        },
-      }))
+      const wx = Math.round(dx / zoom)
+      const wy = Math.round(dy / zoom)
+      setDraftFrames((prev) => {
+        const next: Record<string, RectFrame> = {
+          ...prev,
+          [drag.cardId]: {
+            x: drag.origX + wx,
+            y: drag.origY + wy,
+            width: drag.origW,
+            height: drag.origH,
+          },
+        }
+        for (const child of drag.groupedChildren) {
+          next[child.id] = {
+            x: child.origX + wx,
+            y: child.origY + wy,
+            width: child.origW,
+            height: child.origH,
+          }
+        }
+        return next
+      })
     } else if (drag.kind === 'resize') {
       setDraftFrames((prev) => ({
         ...prev,
@@ -290,25 +507,75 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
   }
 
   const onBoardPointerUp = async () => {
+    if (connectingRef.current) {
+      const conn = connectingRef.current
+      setConnecting(null)
+      if (conn.hoverCardId && conn.hoverCardId !== conn.fromCardId) {
+        const fromCard = cards.find((c) => c.id === conn.fromCardId)
+        const toCard = cards.find((c) => c.id === conn.hoverCardId)
+        if (fromCard && toCard) {
+          const best = chooseBestSides(getFrame(fromCard), getFrame(toCard))
+          const created = await phourApi.createCanvasEdge({
+            fromCardId: conn.fromCardId,
+            toCardId: conn.hoverCardId,
+            fromSide: conn.fromSide,
+            toSide: best.toSide,
+            color: fromCard.color || 'default',
+          })
+          setSelectedEdgeId(created.id)
+          await onEdgesChanged()
+        }
+      }
+      return
+    }
+
     const drag = dragRef.current
     dragRef.current = null
     if (!drag || drag.kind === 'pan') return
+
     const frame = draftFrames[drag.cardId]
     if (!frame) return
-    const snapped = {
+    const snapped: RectFrame = {
       x: maybeSnap(frame.x, snapToGrid),
       y: maybeSnap(frame.y, snapToGrid),
       width: Math.max(200, maybeSnap(frame.width, snapToGrid)),
       height: Math.max(140, maybeSnap(frame.height, snapToGrid)),
     }
-    setDraftFrames((prev) => ({ ...prev, [drag.cardId]: snapped }))
-    await phourApi.updateCanvasCard({
-      id: drag.cardId,
-      x: snapped.x,
-      y: snapped.y,
-      width: snapped.width,
-      height: snapped.height,
-    })
+
+    const updates: Promise<unknown>[] = [
+      phourApi.updateCanvasCard({
+        id: drag.cardId,
+        x: snapped.x,
+        y: snapped.y,
+        width: snapped.width,
+        height: snapped.height,
+      }),
+    ]
+
+    const nextDrafts: Record<string, RectFrame> = { [drag.cardId]: snapped }
+    if (drag.kind === 'card' && drag.groupedChildren.length > 0) {
+      for (const child of drag.groupedChildren) {
+        const cf = draftFrames[child.id]
+        if (!cf) continue
+        const childSnapped: RectFrame = {
+          x: maybeSnap(cf.x, snapToGrid),
+          y: maybeSnap(cf.y, snapToGrid),
+          width: child.origW,
+          height: child.origH,
+        }
+        nextDrafts[child.id] = childSnapped
+        updates.push(
+          phourApi.updateCanvasCard({
+            id: child.id,
+            x: childSnapped.x,
+            y: childSnapped.y,
+          }),
+        )
+      }
+    }
+
+    setDraftFrames((prev) => ({ ...prev, ...nextDrafts }))
+    await Promise.all(updates)
     await onCardsChanged()
   }
 
@@ -316,8 +583,31 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     if (e.ctrlKey || e.metaKey) {
       e.preventDefault()
       const delta = e.deltaY < 0 ? 0.1 : -0.1
-      setZoom((z) => Math.max(0.6, Math.min(1.5, Number((z + delta).toFixed(2)))))
+      setZoom((z) => Math.max(0.45, Math.min(1.6, Number((z + delta).toFixed(2)))))
     }
+  }
+
+  const fitToContent = () => {
+    const bounds = computeCanvasBounds(cards)
+    const rect = boardRef.current?.getBoundingClientRect()
+    if (!bounds || !rect) {
+      setPan({ x: 0, y: 0 })
+      setZoom(1)
+      return
+    }
+    const pad = 64
+    const nextZoom = Math.max(
+      0.5,
+      Math.min(1.2, Math.min((rect.width - pad * 2) / bounds.width, (rect.height - pad * 2) / bounds.height)),
+    )
+    const roundedZoom = Number(nextZoom.toFixed(2))
+    const cx = bounds.x + bounds.width / 2
+    const cy = bounds.y + bounds.height / 2
+    setZoom(roundedZoom)
+    setPan({
+      x: Math.round(rect.width / 2 - cx * roundedZoom),
+      y: Math.round(rect.height / 2 - cy * roundedZoom),
+    })
   }
 
   const resetView = () => {
@@ -325,27 +615,94 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     setZoom(1)
   }
 
+  const triggerDownload = (href: string, filename: string) => {
+    const a = document.createElement('a')
+    a.href = href
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  }
+
+  const handleExportJson = () => {
+    const json = exportCanvasToJson(cards, edges)
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    triggerDownload(url, `phour-canvas-${new Date().toISOString().slice(0, 10)}.canvas.json`)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setExportMenuOpen(false)
+  }
+
+  const handleExportPng = () => {
+    const url = renderCanvasToPngDataUrl(cards, edges, notes)
+    if (url) {
+      triggerDownload(url, `phour-canvas-${new Date().toISOString().slice(0, 10)}.png`)
+    }
+    setExportMenuOpen(false)
+  }
+
+  const saveSelectedEdgeLabel = async () => {
+    if (!selectedEdge) return
+    await phourApi.updateCanvasEdge({ id: selectedEdge.id, label: edgeLabelDraft })
+    await onEdgesChanged()
+  }
+
+  // Render frames first (underneath), then regular/image/note cards on top
+  const sortedCards = useMemo(() => {
+    const frames = cards.filter((c) => c.kind === 'frame')
+    const regular = cards.filter((c) => c.kind !== 'frame')
+    return [...frames, ...regular]
+  }, [cards])
+
+  const filteredNotes = useMemo(() => {
+    const q = notePickerQuery.trim().toLowerCase()
+    if (!q) return notes
+    return notes.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        n.folder.toLowerCase().includes(q) ||
+        n.excerpt.toLowerCase().includes(q),
+    )
+  }, [notes, notePickerQuery])
+
+  // Minimap metrics
+  const minimapBounds = useMemo(() => {
+    const b = computeCanvasBounds(cards)
+    if (!b) return { x: 0, y: 0, width: 1200, height: 800 }
+    return {
+      x: b.x - 160,
+      y: b.y - 160,
+      width: Math.max(900, b.width + 320),
+      height: Math.max(600, b.height + 320),
+    }
+  }, [cards])
+
   return (
     <div className="workspace-inner" style={{ maxWidth: '100%' }}>
+      {/* Spatial Canvas 2.0 Toolbar */}
       <div
         className="card"
         style={{
-          padding: '12px 16px',
+          padding: '10px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 10,
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <h1 className="pixel-heading" style={{ fontSize: 13 }}>Canvas</h1>
-          <span className="pill">
-            {cards.length} {cards.length === 1 ? 'card' : 'cards'} · double-click board to add
+          <span className="pill" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {cards.length} {cards.length === 1 ? 'node' : 'nodes'} · {edges.length}{' '}
+            {edges.length === 1 ? 'arrow' : 'arrows'}
+          </span>
+          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            Hover any card edge to drag a connector arrow
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
             className="btn btn-sm"
@@ -363,34 +720,76 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.1).toFixed(2))))}
+            style={{ padding: '0 7px' }}
+            onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.1).toFixed(2))))}
             aria-label="Zoom out"
           >
             <Minus size={13} />
           </button>
-          <span className="mono" style={{ fontSize: 12, minWidth: 44, textAlign: 'center', color: 'var(--text-secondary)' }}>
+          <span className="mono" style={{ fontSize: 11.5, minWidth: 40, textAlign: 'center', color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
             {Math.round(zoom * 100)}%
           </span>
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+            style={{ padding: '0 7px' }}
+            onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
             aria-label="Zoom in"
           >
             <Plus size={13} />
           </button>
-          <button type="button" className="btn btn-sm" onClick={resetView} title="Reset view">
-            <RotateCcw size={13} />
-            <span>Reset</span>
+          <button type="button" className="btn btn-sm" onClick={fitToContent} title="Fit all cards into view">
+            <Maximize2 size={12} />
+            <span>Fit</span>
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => void handleAddImage()}>
-            <ImagePlus size={14} />
-            <span>Add image</span>
+          <button type="button" className="btn btn-sm" style={{ padding: '0 7px' }} onClick={resetView} title="Reset pan & zoom" aria-label="Reset view">
+            <RotateCcw size={12} />
           </button>
+
+          <span style={{ width: 1, height: 18, background: 'var(--border-subtle)', margin: '0 2px' }} />
+
+          <button type="button" className="btn btn-sm" onClick={() => void handleAddFrame()} title="Add a labeled Group Frame">
+            <Frame size={13} />
+            <span>Frame</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setNotePickerOpen(true)} title="Embed a live local Vault Note">
+            <FileText size={13} />
+            <span>Embed note</span>
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => void handleAddImage()} title="Add an image card (or Ctrl+V paste)">
+            <ImagePlus size={13} />
+            <span>Image</span>
+          </button>
+
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setExportMenuOpen((o) => !o)}
+              title="Export canvas to PNG or JSON"
+            >
+              <Download size={13} />
+              <span>Export</span>
+            </button>
+            {exportMenuOpen && (
+              <div className="canvas-export-popover">
+                <button type="button" className="note-cmd-item" onClick={handleExportPng} disabled={cards.length === 0}>
+                  <ImageIcon size={13} style={{ color: 'var(--cyan)' }} />
+                  <span style={{ fontSize: 12 }}>Export PNG snapshot</span>
+                </button>
+                <button type="button" className="note-cmd-item" onClick={handleExportJson}>
+                  <FileJson size={13} style={{ color: 'var(--accent)' }} />
+                  <span style={{ fontSize: 12 }}>Export .canvas.json</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddCard()}>
             <Plus size={14} />
             <span>Add card</span>
           </button>
+
           <input
             ref={fileInputRef}
             type="file"
@@ -408,6 +807,80 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
         </div>
       </div>
 
+      {/* Selected Connector Arrow Inspector Bar */}
+      {selectedEdge && (
+        <div className="card canvas-edge-inspector">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Link2 size={13} style={{ color: 'var(--accent)' }} />
+            <span style={{ fontSize: 12, fontWeight: 600 }}>Connector</span>
+            <input
+              className="input"
+              style={{ height: 28, width: 200, fontSize: 12 }}
+              placeholder="Arrow label (e.g. depends on)..."
+              value={edgeLabelDraft}
+              onChange={(e) => setEdgeLabelDraft(e.target.value)}
+              onBlur={() => void saveSelectedEdgeLabel()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void saveSelectedEdgeLabel()
+                }
+              }}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              {CARD_COLORS.map((swatch) => (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  title={swatch.label}
+                  aria-label={`Set connector color ${swatch.label}`}
+                  onClick={async () => {
+                    await phourApi.updateCanvasEdge({ id: selectedEdge.id, color: swatch.id })
+                    await onEdgesChanged()
+                  }}
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 99,
+                    padding: 0,
+                    border:
+                      selectedEdge.color === swatch.id
+                        ? '1.5px solid var(--text-primary)'
+                        : '1px solid var(--border-strong)',
+                    background: swatch.edge,
+                    cursor: 'pointer',
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={async () => {
+                await phourApi.deleteCanvasEdge(selectedEdge.id)
+                setSelectedEdgeId(null)
+                await onEdgesChanged()
+              }}
+            >
+              <Trash2 size={12} />
+              <span>Remove arrow</span>
+            </button>
+            <button
+              type="button"
+              className="win-btn"
+              style={{ width: 24, height: 24 }}
+              onClick={() => setSelectedEdgeId(null)}
+              aria-label="Close connector bar"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Infinite Spatial Board */}
       <div
         ref={boardRef}
         className="canvas-board"
@@ -417,6 +890,7 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
         onPointerUp={() => void onBoardPointerUp()}
         onPointerCancel={() => {
           dragRef.current = null
+          setConnecting(null)
         }}
         onDoubleClick={onBoardDoubleClick}
         onWheel={onBoardWheel}
@@ -430,17 +904,14 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
         onDrop={(e) => {
           e.preventDefault()
           setDragOverBoard(false)
-          const rect = boardRef.current?.getBoundingClientRect()
-          const dropWorld = rect
-            ? {
-                x: (e.clientX - rect.left - pan.x) / zoom - 140,
-                y: (e.clientY - rect.top - pan.y) / zoom - 110,
-              }
-            : undefined
+          const world = clientToWorld(e.clientX, e.clientY)
           const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'))
           for (const file of files) {
             void readFileAsDataUrl(file).then((url) =>
-              createImageCardFromDataUrl(url, file.name.replace(/\.[^.]+$/, '') || 'Image', dropWorld),
+              createImageCardFromDataUrl(url, file.name.replace(/\.[^.]+$/, '') || 'Image', {
+                x: world.x - 140,
+                y: world.y - 110,
+              }),
             )
           }
         }}
@@ -459,36 +930,198 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
             transformOrigin: '0 0',
           }}
         >
-          {cards.map((card) => {
-            const frame = draftFrames[card.id] ?? {
-              x: card.x,
-              y: card.y,
-              width: card.width || 264,
-              height: card.height || 192,
-            }
+          {/* SVG Curved Connector Arrows Layer */}
+          <svg
+            className="canvas-edges-svg"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: 1,
+              height: 1,
+              overflow: 'visible',
+              pointerEvents: 'none',
+              zIndex: 2,
+            }}
+          >
+            <defs>
+              {CARD_COLORS.map((c) => (
+                <marker
+                  key={c.id}
+                  id={`arrow-${c.id}`}
+                  viewBox="0 0 10 10"
+                  refX="8.5"
+                  refY="5"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill={c.edge} />
+                </marker>
+              ))}
+            </defs>
+
+            {edges.map((edge) => {
+              const fromCard = cards.find((c) => c.id === edge.fromCardId)
+              const toCard = cards.find((c) => c.id === edge.toCardId)
+              if (!fromCard || !toCard) return null
+              const start = getPortPoint(getFrame(fromCard), edge.fromSide)
+              const end = getPortPoint(getFrame(toCard), edge.toSide)
+              const { d, mid } = buildCurvedEdgePath(start, end, edge.fromSide, edge.toSide)
+              const colorCfg = CARD_COLORS.find((c) => c.id === edge.color) ?? CARD_COLORS[0]
+              const isSelected = edge.id === selectedEdgeId
+
+              return (
+                <g key={edge.id} style={{ pointerEvents: 'auto', cursor: 'pointer' }}>
+                  {/* Wide invisible hit target */}
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={16}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setSelectedEdgeId(edge.id)
+                    }}
+                  />
+                  {/* Visible curved Bézier arrow */}
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={colorCfg.edge}
+                    strokeWidth={isSelected ? 3 : 2}
+                    strokeOpacity={isSelected ? 1 : 0.82}
+                    markerEnd={`url(#arrow-${colorCfg.id})`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setSelectedEdgeId(edge.id)
+                    }}
+                  />
+                  {edge.label && (
+                    <g
+                      transform={`translate(${mid.x}, ${mid.y})`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setSelectedEdgeId(edge.id)
+                      }}
+                    >
+                      <rect
+                        x={-(edge.label.length * 3.8 + 10)}
+                        y={-11}
+                        width={edge.label.length * 7.6 + 20}
+                        height={22}
+                        rx={11}
+                        fill="var(--bg-elevated)"
+                        stroke={isSelected ? 'var(--accent)' : colorCfg.edge}
+                        strokeWidth={1}
+                      />
+                      <text
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fill="var(--text-primary)"
+                        fontSize={11}
+                        fontWeight={600}
+                      >
+                        {edge.label}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              )
+            })}
+
+            {/* Live dragging preview arrow */}
+            {connecting && (() => {
+              const fromCard = cards.find((c) => c.id === connecting.fromCardId)
+              if (!fromCard) return null
+              const start = getPortPoint(getFrame(fromCard), connecting.fromSide)
+              const { d } = buildCurvedEdgePath(
+                start,
+                connecting.cursorWorld,
+                connecting.fromSide,
+                'left',
+              )
+              return (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  markerEnd="url(#arrow-violet)"
+                />
+              )
+            })()}
+          </svg>
+
+          {/* Cards, Frames, Images & Live Note Embeds */}
+          {sortedCards.map((card) => {
+            const frame = getFrame(card)
+            const isFrame = card.kind === 'frame'
+            const isNote = card.kind === 'note' || Boolean(card.linkedNoteId)
+            const linkedNote = card.linkedNoteId
+              ? notes.find((n) => n.id === card.linkedNoteId)
+              : undefined
             const colorCfg = CARD_COLORS.find((c) => c.id === card.color) ?? CARD_COLORS[0]
             const edit = draftEdits[card.id]
             const titleVal = edit?.title !== undefined ? edit.title : card.title
             const contentVal = edit?.content !== undefined ? edit.content : card.content
+            const isConnectTarget = connecting?.hoverCardId === card.id
 
             return (
               <div
                 key={card.id}
-                className="canvas-card"
+                className={`canvas-card ${isFrame ? 'canvas-frame' : ''} ${isNote ? 'canvas-note-embed' : ''} ${isConnectTarget ? 'connect-target' : ''}`}
                 style={{
                   left: frame.x,
                   top: frame.y,
                   width: frame.width,
                   height: frame.height,
-                  background: colorCfg.bg,
-                  borderColor: colorCfg.border,
+                  zIndex: isFrame ? 1 : 3,
+                  background: isFrame ? colorCfg.frameBg : colorCfg.bg,
+                  borderColor: isConnectTarget ? 'var(--accent)' : colorCfg.border,
                 }}
               >
+                {/* 4 Directional Connection Handles */}
+                {PORTS.map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    className={`canvas-port canvas-port-${side}`}
+                    aria-label={`Connect from ${side} of ${card.title}`}
+                    title="Drag to connect arrow to another card"
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      const world = clientToWorld(e.clientX, e.clientY)
+                      setConnecting({
+                        fromCardId: card.id,
+                        fromSide: side,
+                        cursorWorld: world,
+                        hoverCardId: null,
+                      })
+                      boardRef.current?.setPointerCapture(e.pointerId)
+                    }}
+                  />
+                ))}
+
                 <div
                   className="canvas-card-head"
                   onPointerDown={(e) => {
                     if ((e.target as HTMLElement).closest('button')) return
                     e.stopPropagation()
+                    const groupedChildren = isFrame
+                      ? findCardsInsideFrame(frame, cards, card.id).map((cid) => {
+                          const child = cards.find((c) => c.id === cid)!
+                          const cf = getFrame(child)
+                          return {
+                            id: cid,
+                            origX: cf.x,
+                            origY: cf.y,
+                            origW: cf.width,
+                            origH: cf.height,
+                          }
+                        })
+                      : []
+
                     dragRef.current = {
                       kind: 'card',
                       cardId: card.id,
@@ -498,11 +1131,23 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                       origY: frame.y,
                       origW: frame.width,
                       origH: frame.height,
+                      groupedChildren,
                     }
                     boardRef.current?.setPointerCapture(e.pointerId)
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    {isFrame && (
+                      <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginRight: 4 }}>
+                        Frame
+                      </span>
+                    )}
+                    {isNote && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 600, color: 'var(--cyan)', marginRight: 4 }}>
+                        <FileText size={11} />
+                        {linkedNote ? `.${linkedNote.extension}` : 'note'}
+                      </span>
+                    )}
                     {CARD_COLORS.map((swatch) => (
                       <button
                         key={swatch.id}
@@ -519,85 +1164,132 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                             card.color === swatch.id
                               ? '1.5px solid var(--text-primary)'
                               : '1px solid var(--border-strong)',
-                          background: swatch.id === 'default' ? 'var(--bg-elevated)' : swatch.border,
+                          background: swatch.id === 'default' ? 'var(--bg-elevated)' : swatch.edge,
                           cursor: 'pointer',
                         }}
                       />
                     ))}
                   </div>
-                  <button
-                    type="button"
-                    className="win-btn"
-                    style={{ width: 22, height: 22, borderRadius: 6 }}
-                    aria-label="Delete card"
-                    onClick={() => setPendingDelete(card)}
-                  >
-                    <Trash2 size={12} />
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                    {isNote && linkedNote && onOpenNote && (
+                      <button
+                        type="button"
+                        className="win-btn"
+                        style={{ width: 22, height: 22, borderRadius: 6, color: 'var(--cyan)' }}
+                        title="Open live note in Notes workbench"
+                        aria-label="Open linked note"
+                        onClick={() => onOpenNote(linkedNote.id)}
+                      >
+                        <ArrowUpRight size={13} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="win-btn"
+                      style={{ width: 22, height: 22, borderRadius: 6 }}
+                      aria-label="Delete card"
+                      onClick={() => setPendingDelete(card)}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
                 </div>
 
-                <input
-                  className="canvas-card-title"
-                  value={titleVal}
-                  placeholder={card.imagePath ? 'Image caption' : 'Card title'}
-                  onChange={(e) =>
-                    setDraftEdits((prev) => ({
-                      ...prev,
-                      [card.id]: { ...prev[card.id], title: e.target.value },
-                    }))
-                  }
-                  onBlur={() => void flushCardEdit(card)}
-                />
-                {card.imagePath ? (
-                  <div
-                    style={{
-                      flex: 1,
-                      minHeight: 0,
-                      borderRadius: 8,
-                      overflow: 'hidden',
-                      background: 'var(--bg-input)',
-                      border: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {imageUrls[card.imagePath] ? (
-                      <img
-                        src={imageUrls[card.imagePath]}
-                        alt={titleVal || 'Canvas image'}
-                        draggable={false}
-                        style={{
-                          width: '100%',
-                          height: '100%',
-                          objectFit: 'contain',
-                          display: 'block',
-                          userSelect: 'none',
-                        }}
-                      />
-                    ) : (
-                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Loading image...</span>
-                    )}
-                  </div>
-                ) : (
-                  <textarea
-                    className="canvas-card-body"
-                    value={contentVal}
-                    placeholder="Write thoughts, links, or quick sketches..."
+                {isFrame ? (
+                  <input
+                    className="canvas-card-title"
+                    style={{ fontSize: 13, letterSpacing: '0.01em' }}
+                    value={titleVal}
+                    placeholder="Group Frame label"
                     onChange={(e) =>
                       setDraftEdits((prev) => ({
                         ...prev,
-                        [card.id]: { ...prev[card.id], content: e.target.value },
+                        [card.id]: { ...prev[card.id], title: e.target.value },
                       }))
                     }
                     onBlur={() => void flushCardEdit(card)}
                   />
+                ) : isNote ? (
+                  <>
+                    <div className="canvas-card-title" style={{ cursor: 'default' }}>
+                      {linkedNote ? linkedNote.title : titleVal || 'Deleted Note'}
+                    </div>
+                    <div className="canvas-note-preview">
+                      {linkedNote ? (
+                        cleanNotePreview(linkedNote.content) || 'Empty note — click arrow to write.'
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>
+                          This note was moved or deleted from the vault.
+                        </span>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <input
+                      className="canvas-card-title"
+                      value={titleVal}
+                      placeholder={card.imagePath ? 'Image caption' : 'Card title'}
+                      onChange={(e) =>
+                        setDraftEdits((prev) => ({
+                          ...prev,
+                          [card.id]: { ...prev[card.id], title: e.target.value },
+                        }))
+                      }
+                      onBlur={() => void flushCardEdit(card)}
+                    />
+                    {card.imagePath ? (
+                      <div
+                        style={{
+                          flex: 1,
+                          minHeight: 0,
+                          borderRadius: 8,
+                          overflow: 'hidden',
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {imageUrls[card.imagePath] ? (
+                          <img
+                            src={imageUrls[card.imagePath]}
+                            alt={titleVal || 'Canvas image'}
+                            draggable={false}
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'contain',
+                              display: 'block',
+                              userSelect: 'none',
+                            }}
+                          />
+                        ) : (
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Loading image...</span>
+                        )}
+                      </div>
+                    ) : (
+                      <textarea
+                        className="canvas-card-body"
+                        value={contentVal}
+                        placeholder="Write thoughts, links, or quick sketches..."
+                        onChange={(e) =>
+                          setDraftEdits((prev) => ({
+                            ...prev,
+                            [card.id]: { ...prev[card.id], content: e.target.value },
+                          }))
+                        }
+                        onBlur={() => void flushCardEdit(card)}
+                      />
+                    )}
+                  </>
                 )}
 
                 {/* Bottom-right resize grip */}
                 <div
                   role="presentation"
-                  title="Drag to resize card"
+                  title="Drag to resize"
                   onPointerDown={(e) => {
                     e.stopPropagation()
                     dragRef.current = {
@@ -614,21 +1306,68 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
                   }}
                   style={{
                     position: 'absolute',
-                    right: 2,
-                    bottom: 2,
+                    right: 4,
+                    bottom: 4,
                     width: 14,
                     height: 14,
                     cursor: 'nwse-resize',
-                    borderRadius: 3,
-                    background:
-                      'linear-gradient(135deg, transparent 50%, var(--border-strong) 50%, var(--border-strong) 68%, transparent 68%, transparent 78%, var(--border-strong) 78%)',
-                    opacity: 0.75,
+                    borderRight: '2px solid var(--border-strong)',
+                    borderBottom: '2px solid var(--border-strong)',
+                    borderBottomRightRadius: 4,
+                    opacity: 0.65,
                   }}
                 />
               </div>
             )
           })}
         </div>
+
+        {/* Interactive Minimap HUD */}
+        {cards.length > 0 && (
+          <div
+            className="canvas-minimap"
+            title="Click minimap to jump viewport"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              const miniRect = e.currentTarget.getBoundingClientRect()
+              const boardRect = boardRef.current?.getBoundingClientRect()
+              if (!boardRect) return
+              const rx = (e.clientX - miniRect.left) / miniRect.width
+              const ry = (e.clientY - miniRect.top) / miniRect.height
+              const worldX = minimapBounds.x + rx * minimapBounds.width
+              const worldY = minimapBounds.y + ry * minimapBounds.height
+              setPan({
+                x: Math.round(boardRect.width / 2 - worldX * zoom),
+                y: Math.round(boardRect.height / 2 - worldY * zoom),
+              })
+            }}
+          >
+            {sortedCards.map((c) => {
+              const f = getFrame(c)
+              const colorCfg = CARD_COLORS.find((x) => x.id === c.color) ?? CARD_COLORS[0]
+              const leftPct = ((f.x - minimapBounds.x) / minimapBounds.width) * 100
+              const topPct = ((f.y - minimapBounds.y) / minimapBounds.height) * 100
+              const wPct = Math.max(3, (f.width / minimapBounds.width) * 100)
+              const hPct = Math.max(3, (f.height / minimapBounds.height) * 100)
+              return (
+                <div
+                  key={c.id}
+                  style={{
+                    position: 'absolute',
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    width: `${wPct}%`,
+                    height: `${hPct}%`,
+                    borderRadius: 2,
+                    background: c.kind === 'frame' ? 'transparent' : colorCfg.edge,
+                    border: c.kind === 'frame' ? `1px dashed ${colorCfg.edge}` : 'none',
+                    opacity: c.kind === 'frame' ? 0.65 : 0.85,
+                  }}
+                />
+              )
+            })}
+          </div>
+        )}
 
         {cards.length === 0 && (
           <div
@@ -640,43 +1379,121 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 12,
-              textAlign: 'center',
-              padding: 24,
+              gap: 10,
+              pointerEvents: 'none',
+              color: 'var(--text-muted)',
+              fontSize: 13,
             }}
           >
-            <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' }}>
-              Your offline spatial canvas
-            </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 380, textWrap: 'pretty' }}>
-              Double-click anywhere on the grid to drop a card, paste (`Ctrl+V`) or drag images onto the board, drag corners to resize, or hold Ctrl + scroll to zoom.
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn btn-sm" onClick={() => void handleAddImage()}>
-                <ImagePlus size={14} />
-                <span>Add image</span>
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleAddCard()}>
-                <Plus size={14} />
-                <span>Add your first card</span>
-              </button>
-            </div>
+            <span>Double-click anywhere to drop a card, embed a live vault note, or create a group frame.</span>
+            <span style={{ fontSize: 12 }}>
+              Hover any card edge to drag curved arrows · Ctrl+V pastes screenshots · 100% offline.
+            </span>
           </div>
         )}
       </div>
 
+      {/* Live Vault Note Picker Modal */}
+      {notePickerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Embed vault note"
+          onClick={() => setNotePickerOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 250,
+            background: 'rgba(5, 8, 13, 0.64)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <div
+            className="card stack"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(480px, 100%)',
+              maxHeight: '72vh',
+              gap: 10,
+              padding: 16,
+              background: 'var(--bg-elevated)',
+              boxShadow: 'var(--shadow-pop)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <strong style={{ fontSize: 14 }}>Embed live Vault Note</strong>
+              <button
+                type="button"
+                className="win-btn"
+                onClick={() => setNotePickerOpen(false)}
+                aria-label="Close note picker"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div style={{ position: 'relative' }}>
+              <Search
+                size={14}
+                style={{
+                  position: 'absolute',
+                  left: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  color: 'var(--text-muted)',
+                }}
+              />
+              <input
+                autoFocus
+                className="input"
+                style={{ paddingLeft: 32 }}
+                placeholder="Search vault notes..."
+                value={notePickerQuery}
+                onChange={(e) => setNotePickerQuery(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', maxHeight: 320 }}>
+              {filteredNotes.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  className="row-item"
+                  style={{ cursor: 'pointer', textAlign: 'left', width: '100%' }}
+                  onClick={() => void handleEmbedNote(n)}
+                >
+                  <FileText size={14} style={{ color: 'var(--cyan)', flexShrink: 0 }} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="row-title">{n.title}</div>
+                    <div className="row-meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {n.folder ? `${n.folder} · ` : ''}
+                      {n.excerpt || 'Empty note'}
+                    </div>
+                  </div>
+                  <span className="pill">.{n.extension}</span>
+                </button>
+              ))}
+              {filteredNotes.length === 0 && (
+                <div className="empty-state">No matching notes in this workspace.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         open={Boolean(pendingDelete)}
-        title={`Delete card "${pendingDelete?.title || 'Untitled card'}"?`}
-        description="This removes the card from your local spatial canvas."
-        confirmLabel="Delete card"
+        title={pendingDelete?.kind === 'frame' ? 'Delete group frame?' : 'Delete canvas card?'}
+        description={`Remove "${pendingDelete?.title || 'this item'}" and any connected arrows from the board? Your underlying vault notes and PC files are never touched.`}
+        confirmLabel="Delete"
         danger
         onCancel={() => setPendingDelete(null)}
-        onConfirm={async () => {
-          if (!pendingDelete) return
-          const id = pendingDelete.id
+        onConfirm={() => {
+          const target = pendingDelete
           setPendingDelete(null)
-          await handleDeleteCard(id)
+          if (target) void handleDeleteCard(target.id)
         }}
       />
     </div>

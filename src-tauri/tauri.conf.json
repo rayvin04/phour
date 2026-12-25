@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Phour",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "identifier": "tech.r4yv.phour",
   "build": {
     "beforeDevCommand": "pnpm dev",

@@ -2,6 +2,12 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.6.0] — Spatial Canvas 2.0: Curved Connector Arrows, Live Vault Note Embeds, Group Frames & Export
+- **Curved Connector Arrows (`canvas_edges` SQLite table):** Hover any card or frame to reveal 4 directional port handles — drag from any handle to another card to draw smooth cubic Bézier arrows with arrowheads, editable midpoint labels, color swatches, and cascade cleanup when cards are deleted.
+- **Live Vault Note Embeds (`Embed note`):** Drop any local `.md` or `.txt` vault note directly onto your spatial canvas — previews stay synced with your real local files and include a 1-click jump button straight into the Notes workbench.
+- **Group Frames (`Frame`):** Create translucent labeled Group Frames behind cards to organize architecture, study maps, or project phases — dragging a frame moves every card inside it together.
+- **Interactive Minimap, Fit-to-Content & 1-Click Export:** Jump across large boards with the bottom-right Minimap, auto-frame everything with **Fit**, or export your entire board locally as a crisp HiDPI **PNG** snapshot or portable **`.canvas.json`**.
+
 ## [1.5.0] — Tasks 2.0: Calendar & Time-Blocking, Recurring Tasks, Natural-Language Add & Calm Evening Review
 - **Calendar & Time-Blocking View (`Tasks → Board | List | Calendar`):** Switch seamlessly into an interactive **Week Time-Block** hourly schedule (`07:00–21:00` + Anytime strip + draggable Unscheduled tray + daily Focus minutes badges) or a **Month Overview** grid — drag any task onto a day or time slot to reschedule instantly.
 - **Natural-Language Task Quick-Add:** Type phrases like `Ship Q2 deck tomorrow 3pm !high every week` directly into Tasks (or Quick Capture `Alt+Space`) and watch live detected pills for date, time, priority, and recurrence before pressing Enter.

@@ -21,6 +21,7 @@ import { TodoWidgetSurface } from '@/surfaces/TodoWidgetSurface'
 import type {
   AppSettings,
   CanvasCard,
+  CanvasEdge,
   CreateTaskInput,
   FocusSession,
   Habit,
@@ -208,19 +209,21 @@ function MainDesktopApp({
   const [sessions, setSessions] = useState<FocusSession[]>([])
   const [notes, setNotes] = useState<NoteItem[]>([])
   const [canvasCards, setCanvasCards] = useState<CanvasCard[]>([])
+  const [canvasEdges, setCanvasEdges] = useState<CanvasEdge[]>([])
   const [openedFiles, setOpenedFiles] = useState<OpenedFile[]>([])
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [activeExternal, setActiveExternal] = useState<ActiveExternalState | null>(null)
   const [folders, setFolders] = useState<MountedFolder[]>([])
 
   const refreshAll = useCallback(async () => {
-    const [pState, tList, hList, fList, nList, cList, mFolders, oFiles] = await Promise.all([
+    const [pState, tList, hList, fList, nList, cList, eList, mFolders, oFiles] = await Promise.all([
       phourApi.getProfilesState(),
       phourApi.listTasks(),
       phourApi.listHabits(),
       phourApi.listFocusSessions(),
       phourApi.listNotes(),
       phourApi.listCanvasCards(),
+      phourApi.listCanvasEdges(),
       phourApi.listMountedFolders(),
       phourApi.listOpenedFiles(),
     ])
@@ -230,6 +233,7 @@ function MainDesktopApp({
     setSessions(fList)
     setNotes(nList)
     setCanvasCards(cList)
+    setCanvasEdges(eList)
     setFolders(mFolders)
     setOpenedFiles(oFiles)
   }, [])
@@ -759,8 +763,18 @@ function MainDesktopApp({
                   {section === 'canvas' && (
                     <CanvasView
                       cards={canvasCards}
+                      edges={canvasEdges}
+                      notes={notes}
                       onCardsChanged={async () => {
                         setCanvasCards(await phourApi.listCanvasCards())
+                      }}
+                      onEdgesChanged={async () => {
+                        setCanvasEdges(await phourApi.listCanvasEdges())
+                      }}
+                      onOpenNote={(noteId) => {
+                        setActiveExternal(null)
+                        setSelectedNoteId(noteId)
+                        setSection('notes')
                       }}
                     />
                   )}

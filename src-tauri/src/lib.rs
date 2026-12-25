@@ -8,11 +8,11 @@ mod watcher;
 mod widgets;
 
 use models::{
-    AppSettings, CanvasCard, CreateCanvasCardInput, CreateFocusSessionInput, CreateHabitInput,
-    CreateNoteInput, CreateTaskInput, DocxDocument, FocusSession, FsEntry, Habit, MountedFolder,
-    NoteItem, OpenedFile, Profile, ProfilesState, RemoteWorkspace, StickyWindowState, Subtask,
-    SyncDiffSummary, SyncLink, Task, TrashedNote, UpdateCanvasCardInput, UpdateNoteInput,
-    UpdateTaskInput,
+    AppSettings, CanvasCard, CanvasEdge, CreateCanvasCardInput, CreateCanvasEdgeInput,
+    CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, DocxDocument,
+    FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState,
+    RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task, TrashedNote,
+    UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput, UpdateTaskInput,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -190,6 +190,52 @@ fn delete_canvas_card(
     let vault = active_vault_path(&state)?;
     let conn = storage::open_profile_db(&vault)?;
     storage::delete_canvas_card(&conn, &vault, &id)?;
+    widgets::broadcast_data_change(&app, "canvas");
+    Ok(())
+}
+
+#[tauri::command]
+fn list_canvas_edges(state: State<AppState>) -> Result<Vec<CanvasEdge>, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::list_canvas_edges(&conn)
+}
+
+#[tauri::command]
+fn create_canvas_edge(
+    app: AppHandle,
+    state: State<AppState>,
+    input: CreateCanvasEdgeInput,
+) -> Result<CanvasEdge, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let edge = storage::create_canvas_edge(&conn, input)?;
+    widgets::broadcast_data_change(&app, "canvas");
+    Ok(edge)
+}
+
+#[tauri::command]
+fn update_canvas_edge(
+    app: AppHandle,
+    state: State<AppState>,
+    input: UpdateCanvasEdgeInput,
+) -> Result<CanvasEdge, String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let edge = storage::update_canvas_edge(&conn, input)?;
+    widgets::broadcast_data_change(&app, "canvas");
+    Ok(edge)
+}
+
+#[tauri::command]
+fn delete_canvas_edge(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+) -> Result<(), String> {
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    storage::delete_canvas_edge(&conn, &id)?;
     widgets::broadcast_data_change(&app, "canvas");
     Ok(())
 }
@@ -1235,6 +1281,10 @@ pub fn run() {
             create_canvas_card,
             update_canvas_card,
             delete_canvas_card,
+            list_canvas_edges,
+            create_canvas_edge,
+            update_canvas_edge,
+            delete_canvas_edge,
             get_mcp_server_info,
             get_diagnostics_info,
             save_note_asset,

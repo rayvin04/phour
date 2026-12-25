@@ -6,6 +6,9 @@ import { openPath, openUrl } from '@tauri-apps/plugin-opener'
 import type {
   AppSettings,
   CanvasCard,
+  CanvasCardKind,
+  CanvasEdge,
+  CanvasEdgeSide,
   CreateTaskInput,
   DocxDocument,
   FocusSession,
@@ -49,6 +52,7 @@ interface PreviewDb {
   subtasks: Subtask[]
   openedFiles: OpenedFile[]
   canvasCards: CanvasCard[]
+  canvasEdges?: CanvasEdge[]
   syncToken: string | null
   syncLink: SyncLink | null
 }
@@ -799,7 +803,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.5.0',
+      appVersion: '1.6.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',
@@ -896,6 +900,7 @@ export const phourApi = {
     return readPreviewDb().canvasCards ?? []
   },
   async createCanvasCard(input: {
+    kind?: CanvasCardKind
     title?: string
     content?: string
     color?: string
@@ -905,19 +910,41 @@ export const phourApi = {
     height?: number
     sourceImagePath?: string
     imageDataUrl?: string
+    linkedNoteId?: string
   }): Promise<CanvasCard> {
     if (isTauriRuntime()) return invoke('create_canvas_card', { input })
     const db = readPreviewDb()
+    const kind: CanvasCardKind =
+      input.kind ??
+      (input.imageDataUrl || input.sourceImagePath
+        ? 'image'
+        : input.linkedNoteId
+          ? 'note'
+          : 'card')
+    const defaultTitle =
+      kind === 'frame'
+        ? 'Group Frame'
+        : kind === 'note'
+          ? 'Linked Note'
+          : kind === 'image'
+            ? 'Image'
+            : 'New card'
     const card: CanvasCard = {
       id: crypto.randomUUID(),
-      title: input.title ?? (input.imageDataUrl || input.sourceImagePath ? 'Image' : 'New card'),
+      kind,
+      title: input.title ?? defaultTitle,
       content: input.content ?? '',
       color: input.color ?? 'default',
       x: input.x,
       y: input.y,
-      width: input.width ?? (input.imageDataUrl || input.sourceImagePath ? 312 : 260),
-      height: input.height ?? (input.imageDataUrl || input.sourceImagePath ? 264 : 180),
+      width:
+        input.width ??
+        (kind === 'frame' ? 528 : kind === 'image' || kind === 'note' ? 312 : 260),
+      height:
+        input.height ??
+        (kind === 'frame' ? 360 : kind === 'image' ? 264 : kind === 'note' ? 240 : 180),
       imagePath: input.imageDataUrl ?? input.sourceImagePath ?? null,
+      linkedNoteId: input.linkedNoteId ?? null,
       updatedAt: new Date().toISOString(),
     }
     db.canvasCards = [...(db.canvasCards ?? []), card]
@@ -926,6 +953,7 @@ export const phourApi = {
   },
   async updateCanvasCard(input: {
     id: string
+    kind?: CanvasCardKind
     title?: string
     content?: string
     color?: string
@@ -935,6 +963,7 @@ export const phourApi = {
     height?: number
     sourceImagePath?: string
     imageDataUrl?: string
+    linkedNoteId?: string
   }): Promise<CanvasCard> {
     if (isTauriRuntime()) return invoke('update_canvas_card', { input })
     const db = readPreviewDb()
@@ -945,6 +974,10 @@ export const phourApi = {
       ...list[idx],
       ...input,
       imagePath: input.imageDataUrl ?? input.sourceImagePath ?? list[idx].imagePath ?? null,
+      linkedNoteId:
+        input.linkedNoteId !== undefined
+          ? input.linkedNoteId || null
+          : list[idx].linkedNoteId ?? null,
       updatedAt: new Date().toISOString(),
     }
     list[idx] = updated
@@ -956,6 +989,66 @@ export const phourApi = {
     if (isTauriRuntime()) return invoke('delete_canvas_card', { id })
     const db = readPreviewDb()
     db.canvasCards = (db.canvasCards ?? []).filter((c) => c.id !== id)
+    db.canvasEdges = (db.canvasEdges ?? []).filter(
+      (e) => e.fromCardId !== id && e.toCardId !== id,
+    )
+    writePreviewDb(db)
+  },
+  async listCanvasEdges(): Promise<CanvasEdge[]> {
+    if (isTauriRuntime()) return invoke('list_canvas_edges')
+    return readPreviewDb().canvasEdges ?? []
+  },
+  async createCanvasEdge(input: {
+    fromCardId: string
+    toCardId: string
+    fromSide?: CanvasEdgeSide
+    toSide?: CanvasEdgeSide
+    label?: string
+    color?: string
+  }): Promise<CanvasEdge> {
+    if (isTauriRuntime()) return invoke('create_canvas_edge', { input })
+    const db = readPreviewDb()
+    const edge: CanvasEdge = {
+      id: crypto.randomUUID(),
+      fromCardId: input.fromCardId,
+      toCardId: input.toCardId,
+      fromSide: input.fromSide ?? 'right',
+      toSide: input.toSide ?? 'left',
+      label: (input.label ?? '').trim(),
+      color: input.color ?? 'default',
+      updatedAt: new Date().toISOString(),
+    }
+    db.canvasEdges = [...(db.canvasEdges ?? []), edge]
+    writePreviewDb(db)
+    return edge
+  },
+  async updateCanvasEdge(input: {
+    id: string
+    fromSide?: CanvasEdgeSide
+    toSide?: CanvasEdgeSide
+    label?: string
+    color?: string
+  }): Promise<CanvasEdge> {
+    if (isTauriRuntime()) return invoke('update_canvas_edge', { input })
+    const db = readPreviewDb()
+    const list = db.canvasEdges ?? []
+    const idx = list.findIndex((e) => e.id === input.id)
+    if (idx === -1) throw new Error('Canvas edge not found')
+    const updated: CanvasEdge = {
+      ...list[idx],
+      ...input,
+      label: input.label !== undefined ? input.label.trim() : list[idx].label,
+      updatedAt: new Date().toISOString(),
+    }
+    list[idx] = updated
+    db.canvasEdges = list
+    writePreviewDb(db)
+    return updated
+  },
+  async deleteCanvasEdge(id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('delete_canvas_edge', { id })
+    const db = readPreviewDb()
+    db.canvasEdges = (db.canvasEdges ?? []).filter((e) => e.id !== id)
     writePreviewDb(db)
   },
 

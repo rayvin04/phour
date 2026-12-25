@@ -217,8 +217,12 @@ export interface TrashedNote {
   modifiedAt?: string | null
 }
 
+export type CanvasCardKind = 'card' | 'image' | 'note' | 'frame'
+export type CanvasEdgeSide = 'top' | 'right' | 'bottom' | 'left'
+
 export interface CanvasCard {
   id: string
+  kind?: CanvasCardKind
   title: string
   content: string
   color: string
@@ -227,6 +231,18 @@ export interface CanvasCard {
   width: number
   height: number
   imagePath?: string | null
+  linkedNoteId?: string | null
+  updatedAt: string
+}
+
+export interface CanvasEdge {
+  id: string
+  fromCardId: string
+  toCardId: string
+  fromSide: CanvasEdgeSide
+  toSide: CanvasEdgeSide
+  label: string
+  color: string
   updatedAt: string
 }
 
