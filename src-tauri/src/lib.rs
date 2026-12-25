@@ -746,6 +746,25 @@ fn set_window_pin(app: AppHandle, label: String, always_on_top: bool) -> Result<
     widgets::set_window_always_on_top(&app, &label, always_on_top)
 }
 
+#[tauri::command]
+fn set_sticky_layout_mode(
+    window: tauri::WebviewWindow,
+    mode: String,
+    restore: Option<widgets::StickyRect>,
+) -> Result<widgets::StickyRect, String> {
+    widgets::apply_sticky_layout(&window, &mode, restore)
+}
+
+#[tauri::command]
+fn toggle_all_stickies(app: AppHandle) -> bool {
+    widgets::toggle_all_stickies(&app)
+}
+
+#[tauri::command]
+fn open_note_in_main(app: AppHandle, note_id: String) {
+    widgets::focus_note_in_main_window(&app, &note_id);
+}
+
 // ---------------------------------------------------------------------------
 // Explicit Phour Web Cloud Sync Commands
 // ---------------------------------------------------------------------------
@@ -893,6 +912,7 @@ pub fn run() {
             // 1. System Tray
             let show_item = MenuItem::with_id(app, "show", "Open Phour", true, None::<&str>)?;
             let sticky_item = MenuItem::with_id(app, "new_sticky", "New Sticky Note (Ctrl+Alt+N)", true, None::<&str>)?;
+            let toggle_stickies_item = MenuItem::with_id(app, "toggle_stickies", "Show / Hide All Stickies (Ctrl+Alt+H)", true, None::<&str>)?;
             let todo_item = MenuItem::with_id(app, "toggle_todo", "Toggle Today Widget", true, None::<&str>)?;
             let habits_item = MenuItem::with_id(app, "toggle_habits", "Toggle Habits Widget", true, None::<&str>)?;
             let focus_item = MenuItem::with_id(app, "toggle_focus", "Toggle Focus Timer Widget", true, None::<&str>)?;
@@ -900,7 +920,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit Phour", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &sticky_item, &todo_item, &habits_item, &focus_item, &close_all_item, &quit_item],
+                &[&show_item, &sticky_item, &toggle_stickies_item, &todo_item, &habits_item, &focus_item, &close_all_item, &quit_item],
             )?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -919,6 +939,9 @@ pub fn run() {
                         std::thread::spawn(move || {
                             let _ = spawn_quick_sticky(&app_c);
                         });
+                    }
+                    "toggle_stickies" => {
+                        let _ = widgets::toggle_all_stickies(app);
                     }
                     "toggle_todo" => {
                         let app_c = app.clone();
@@ -967,15 +990,25 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
-            // 2. Global Shortcut: Ctrl+Alt+N opens a fresh Sticky Note from anywhere
-            let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN);
+            // 2. Global Shortcuts:
+            //    Ctrl+Alt+N -> New Sticky Note
+            //    Ctrl+Alt+H -> Show / Hide All Stickies instantly
+            let shortcut_new = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN);
             let app_for_shortcut = app.handle().clone();
-            let _ = app.global_shortcut().on_shortcut(shortcut, move |_app, _s, event| {
+            let _ = app.global_shortcut().on_shortcut(shortcut_new, move |_app, _s, event| {
                 if event.state() == ShortcutState::Pressed {
                     let app_c = app_for_shortcut.clone();
                     std::thread::spawn(move || {
                         let _ = spawn_quick_sticky(&app_c);
                     });
+                }
+            });
+
+            let shortcut_hide = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyH);
+            let app_for_hide = app.handle().clone();
+            let _ = app.global_shortcut().on_shortcut(shortcut_hide, move |_app, _s, event| {
+                if event.state() == ShortcutState::Pressed {
+                    let _ = widgets::toggle_all_stickies(&app_for_hide);
                 }
             });
 
@@ -1075,6 +1108,9 @@ pub fn run() {
             toggle_widget,
             close_all_floating_windows,
             set_window_pin,
+            set_sticky_layout_mode,
+            toggle_all_stickies,
+            open_note_in_main,
             has_sync_token,
             save_sync_token,
             clear_sync_token,

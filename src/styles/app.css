@@ -1705,10 +1705,321 @@ html[data-theme='light'] .hljs-type { color: #0284c7; }
 
 .sticky-shell {
   background: var(--sticky-bg);
+  position: relative;
+  transition: opacity 150ms ease;
 }
 
 .sticky-shell .surface-bar {
   background: var(--sticky-bar);
+  padding: 0 6px 0 9px;
+}
+
+.sticky-chrome-group {
+  transition: opacity 160ms ease;
+}
+
+.sticky-quiet .sticky-chrome-group {
+  opacity: 0.42;
+}
+
+.sticky-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+/* Edge-Tucked Side Tab (36x152 flush to monitor left/right edge) */
+.sticky-edge-tab {
+  padding: 0;
+  border-radius: 0;
+}
+
+.sticky-edge-trigger {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: var(--sticky-bar);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 10px 4px;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.sticky-edge-trigger:hover {
+  background: var(--sticky-bg);
+}
+
+.sticky-edge-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-height: 92px;
+}
+
+/* Corner-Tucked Pill (196x38) */
+.sticky-corner-pill {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 6px 0 10px;
+  gap: 4px;
+  background: var(--sticky-bar);
+}
+
+.sticky-pill-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.sticky-pill-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.sticky-pill-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--sticky-bg);
+  color: var(--sticky-accent);
+  flex-shrink: 0;
+}
+
+/* Shaded / Rolled-Up Bar */
+.sticky-shaded-bar {
+  background: var(--sticky-bar);
+}
+
+/* Hover-Peek Banner */
+.sticky-peek-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--sticky-accent);
+  background: rgba(0, 0, 0, 0.16);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+:root[data-theme='light'] .sticky-peek-strip {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sticky-mini-btn {
+  border: 1px solid var(--border-subtle);
+  background: var(--sticky-bar);
+  color: var(--text-primary);
+  border-radius: 5px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+
+.sticky-mini-btn:hover {
+  border-color: var(--sticky-accent);
+}
+
+/* Dock & Corner Snap Popover */
+.sticky-dock-popover {
+  position: absolute;
+  top: 40px;
+  right: 8px;
+  width: 216px;
+  z-index: 40;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sticky-dock-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.sticky-dock-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.sticky-corner-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.sticky-dock-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 110ms ease, background 110ms ease;
+}
+
+.sticky-dock-btn:hover {
+  border-color: var(--sticky-accent);
+  background: var(--bg-surface-hover);
+}
+
+.sticky-dock-footer {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sticky-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+/* Interactive Checklist Mode inside Sticky */
+.sticky-checklist-surface {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  padding-top: 2px;
+}
+
+.sticky-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 5px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background 110ms ease;
+}
+
+.sticky-check-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme='light'] .sticky-check-row:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.sticky-check-row.done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.sticky-checkbox {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #0b1018;
+}
+
+.sticky-checkbox.checked {
+  background: var(--sticky-accent);
+  border-color: var(--sticky-accent);
+}
+
+/* Subtle Sticky Footer */
+.sticky-footer {
+  height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--sticky-bar);
+}
+
+.sticky-foot-btn {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.sticky-foot-btn:hover {
+  background: var(--sticky-bg);
+  color: var(--text-primary);
+}
+
+.sticky-foot-btn.active {
+  border-color: var(--sticky-accent);
+  color: var(--sticky-accent);
+  background: var(--sticky-bg);
 }
 
 /* Segmented Tabs & Utility Helpers */

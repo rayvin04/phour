@@ -12,8 +12,9 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
     title: 'Global & Quick Actions',
     items: [
       { keys: 'Ctrl + K', label: 'Open universal Command Palette' },
-      { keys: 'Ctrl + B', label: 'Toggle sidebar' },
+      { keys: 'Ctrl + \\', label: 'Toggle sidebar (works everywhere)' },
       { keys: 'Ctrl + Alt + N', label: 'Pop out floating Sticky Note (anywhere in Windows)' },
+      { keys: 'Ctrl + Alt + H', label: 'Show / Hide all floating Sticky Notes instantly' },
       { keys: 'Ctrl + Shift + N', label: 'Create a new Markdown note' },
       { keys: '?', label: 'Show keyboard shortcuts' },
       { keys: 'Esc', label: 'Close active modal, palette, or sticky note' },

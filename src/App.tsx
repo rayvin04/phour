@@ -210,6 +210,7 @@ function MainDesktopApp({
     let disposed = false
     void refreshAll()
     let unsub: (() => void) | undefined
+    let unsubFocusNote: (() => void) | undefined
     void phourApi
       .subscribeDataChanges((domain) => {
         if (domain === 'settings') {
@@ -222,9 +223,21 @@ function MainDesktopApp({
         if (disposed) fn()
         else unsub = fn
       })
+    void phourApi
+      .subscribeFocusNote((noteId) => {
+        setActiveExternal(null)
+        setSelectedNoteId(noteId)
+        setSection('notes')
+        void refreshAll()
+      })
+      .then((fn) => {
+        if (disposed) fn()
+        else unsubFocusNote = fn
+      })
     return () => {
       disposed = true
       unsub?.()
+      unsubFocusNote?.()
     }
   }, [refreshAll, onSettingsChange])
 

@@ -2,6 +2,13 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.2.1] — Sticky Notes 2.0: Edge-Tuck Auto-Peek, Corner Pills, Roll-Up & Checklists
+- **Tuck to Screen Edge with Auto-Peek:** Snap any floating Sticky Note flush against the left or right edge of your monitor as a sleek `36 × 152` vertical pull-tab — hover over the tab to peek your note open, and move away to tuck it right back automatically (inspired by StickyEdges & StickyDock).
+- **Hide in Any Corner as a Compact Pill:** Park a sticky cleanly in the Top-Left, Top-Right, Bottom-Left, or Bottom-Right corner (automatically clamped above the Windows Taskbar) as a compact color-tinted pill, and click once to expand right out from that corner.
+- **Roll-Up / Shade Mode:** Double-click the sticky title bar (or click the roll-up chevron) to collapse a sticky vertically down to a `38px` strip without moving it.
+- **Instant Hide / Show All Stickies (`Ctrl+Alt+H` & Tray):** Minimize/hide individual stickies (`Minus` / `Ctrl+M`) or toggle visibility of all floating stickies globally with `Ctrl+Alt+H` or the Windows System Tray menu.
+- **Interactive Checklists, Ghost Opacity & Focus Polish:** Toggle clickable checkboxes right inside a sticky, cycle Ghost Dim opacity (`100% / 85% / 70%`), adjust font size (`12px–18px`), enjoy auto-quieting unfocused chrome, and jump straight into Phour's full Notes workbench in 1 click.
+
 ## [1.2.0] — Obsidian + Google Docs Rich Notes Workbench
 - **Rich WYSIWYG + Live Markdown Editor (`TipTap v3`):** Full Google Docs-style formatting toolbar (Undo/Redo, Normal + Heading 1–4 styles, Bold `Ctrl+B`, Italic `Ctrl+I`, Underline `Ctrl+U`, Strikethrough, Highlight, Inline Code, Text Alignment, Bullet/Numbered/Interactive Checklists, Blockquotes, Syntax-Highlighted Code Blocks in 15 languages, Markdown Tables with row/column controls, Dividers, and Hyperlinks) — every `.md` note still saves cleanly as portable Markdown on disk.
 - **Slash Commands (`/`) & `[[Wikilinks]]`:** Type `/` to insert any block with keyboard navigation, or type `[[` to search and link any note in your local vault (clicking uncreated `[[Links]]` creates and opens them automatically).

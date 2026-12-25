@@ -642,6 +642,45 @@ export const phourApi = {
     if (isTauriRuntime()) await invoke('close_current_window')
     else window.close()
   },
+  async setStickyLayoutMode(
+    mode:
+      | 'normal'
+      | 'shaded'
+      | 'dock-left'
+      | 'dock-right'
+      | 'peek-left'
+      | 'peek-right'
+      | 'corner-tl'
+      | 'corner-tr'
+      | 'corner-bl'
+      | 'corner-br'
+      | 'expand-tl'
+      | 'expand-tr'
+      | 'expand-bl'
+      | 'expand-br'
+      | 'hide',
+    restore?: { x: number; y: number; width: number; height: number },
+  ): Promise<{ x: number; y: number; width: number; height: number }> {
+    if (isTauriRuntime()) {
+      return invoke('set_sticky_layout_mode', { mode, restore: restore ?? null })
+    }
+    return restore ?? { x: 160, y: 140, width: 320, height: 360 }
+  },
+  async toggleAllStickies(): Promise<boolean> {
+    if (isTauriRuntime()) return invoke('toggle_all_stickies')
+    return true
+  },
+  async openNoteInMain(noteId: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke('open_note_in_main', { noteId })
+    }
+  },
+  async subscribeFocusNote(handler: (noteId: string) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {}
+    return listen<string>('phour://focus-note', (ev) => {
+      handler(ev.payload)
+    })
+  },
   async getDiagnosticsInfo(): Promise<{
     appVersion: string
     os: string
