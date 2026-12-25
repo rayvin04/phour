@@ -16,6 +16,8 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
       { keys: 'Ctrl + Alt + N', label: 'Pop out floating Sticky Note (anywhere in Windows)' },
       { keys: 'Ctrl + Alt + H', label: 'Show / Hide all floating Sticky Notes instantly' },
       { keys: 'Ctrl + Shift + N', label: 'Create a new Markdown note' },
+      { keys: 'Ctrl + Shift + D', label: 'Open or create today’s Daily Note' },
+      { keys: 'Ctrl + Shift + F', label: 'Full-text search across all vault notes' },
       { keys: '?', label: 'Show keyboard shortcuts' },
       { keys: 'Esc', label: 'Close active modal, palette, or sticky note' },
     ],

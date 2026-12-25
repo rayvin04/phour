@@ -7,7 +7,9 @@ import { ShortcutsModal } from '@/components/ShortcutsModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
+import { VaultSearchModal } from '@/components/VaultSearchModal'
 import { playChime } from '@/lib/focus-audio'
+import { buildDailyNoteDraft } from '@/lib/note-templates'
 import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
 import { FocusWidgetSurface } from '@/surfaces/FocusWidgetSurface'
@@ -159,6 +161,7 @@ function MainDesktopApp({
   const focusStartedAtRef = useRef<string | null>(null)
   const focusCompletedRef = useRef(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [vaultSearchOpen, setVaultSearchOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
   const [coverModalProfileId, setCoverModalProfileId] = useState<string | null>(null)
@@ -241,6 +244,30 @@ function MainDesktopApp({
     }
   }, [refreshAll, onSettingsChange])
 
+  const handleOpenDailyNote = useCallback(async () => {
+    const today = todayIso()
+    const existing = notes.find(
+      (n) => n.title.trim() === today || (n.folder === 'Daily' && n.title.trim() === today),
+    )
+    setActiveExternal(null)
+    if (existing) {
+      setSelectedNoteId(existing.id)
+      setSection('notes')
+      return
+    }
+    const draft = buildDailyNoteDraft(tasks)
+    const created = await phourApi.createNote({
+      title: draft.title,
+      content: draft.content,
+      extension: 'md',
+      folder: draft.folder,
+    })
+    setNotes(await phourApi.listNotes())
+    setSelectedNoteId(created.id)
+    setSection('notes')
+    showToast(`Daily Note ${today} ready`)
+  }, [notes, tasks, showToast])
+
   useEffect(() => {
     const NAV_KEYS: Record<string, NavSection> = {
       '1': 'home',
@@ -275,6 +302,18 @@ function MainDesktopApp({
       if (e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPaletteOpen((prev) => !prev)
+        return
+      }
+
+      if (e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        setVaultSearchOpen((prev) => !prev)
+        return
+      }
+
+      if (e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        void handleOpenDailyNote()
         return
       }
 
@@ -316,7 +355,7 @@ function MainDesktopApp({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [toggleSidebar, section])
+  }, [toggleSidebar, section, handleOpenDailyNote])
 
   const activeProfile = useMemo(
     () =>
@@ -593,6 +632,7 @@ function MainDesktopApp({
                       profile={activeProfile}
                       customCoverUrl={customCoverUrl}
                       notes={notes}
+                      tasks={tasks}
                       openedFiles={openedFiles}
                       selectedNoteId={selectedNoteId}
                       activeExternal={activeExternal}
@@ -607,6 +647,8 @@ function MainDesktopApp({
                         setNotes(await phourApi.listNotes())
                         return created
                       }}
+                      onOpenDailyNote={handleOpenDailyNote}
+                      onOpenVaultSearch={() => setVaultSearchOpen(true)}
                       onSaveNote={async (id, patch) => {
                         await phourApi.updateNote({ id, ...patch })
                         setNotes(await phourApi.listNotes())
@@ -706,6 +748,17 @@ function MainDesktopApp({
             if (activeProfile) setCoverModalProfileId(activeProfile.id)
           }}
           onOpenShortcuts={() => setShortcutsOpen(true)}
+        />
+
+        <VaultSearchModal
+          open={vaultSearchOpen}
+          notes={notes}
+          onClose={() => setVaultSearchOpen(false)}
+          onSelectNote={(noteId) => {
+            setActiveExternal(null)
+            setSelectedNoteId(noteId)
+            setSection('notes')
+          }}
         />
 
         <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

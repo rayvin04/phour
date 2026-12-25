@@ -1806,6 +1806,90 @@ fn decode_base64_bytes(input: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+pub fn save_note_asset_to_vault(
+    vault_path: &Path,
+    source_image_path: Option<&str>,
+    image_data_url: Option<&str>,
+) -> Result<(String, String), String> {
+    const MAX_NOTE_IMAGE_BYTES: u64 = 15 * 1024 * 1024;
+    let assets_dir = vault_path.join(".phour").join("note-assets");
+
+    if let Some(src) = source_image_path {
+        let src_path = Path::new(src);
+        if !src_path.is_file() {
+            return Err("Selected image file does not exist".to_string());
+        }
+        let meta = fs::metadata(src_path).map_err(|e| e.to_string())?;
+        if meta.len() > MAX_NOTE_IMAGE_BYTES {
+            return Err("Image is larger than 15 MB".to_string());
+        }
+        fs::create_dir_all(&assets_dir).map_err(|e| e.to_string())?;
+        let ext = src_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"))
+            .unwrap_or_else(|| "png".to_string());
+        let file_name = format!("{}.{}", Uuid::new_v4(), ext);
+        let dest = assets_dir.join(&file_name);
+        fs::copy(src_path, &dest).map_err(|e| format!("Failed copying image into vault: {}", e))?;
+        let rel = format!(".phour/note-assets/{}", file_name);
+        return Ok((rel, dest.to_string_lossy().to_string()));
+    }
+
+    if let Some(data_url) = image_data_url {
+        let (header, payload) = data_url
+            .split_once(',')
+            .ok_or_else(|| "Invalid image data URL".to_string())?;
+        let ext = if header.contains("image/jpeg") || header.contains("image/jpg") {
+            "jpg"
+        } else if header.contains("image/webp") {
+            "webp"
+        } else if header.contains("image/gif") {
+            "gif"
+        } else if header.contains("image/svg") {
+            "svg"
+        } else {
+            "png"
+        };
+        let bytes = decode_base64_bytes(payload)?;
+        if bytes.is_empty() {
+            return Err("Empty image payload".to_string());
+        }
+        if bytes.len() as u64 > MAX_NOTE_IMAGE_BYTES {
+            return Err("Image is larger than 15 MB".to_string());
+        }
+        fs::create_dir_all(&assets_dir).map_err(|e| e.to_string())?;
+        let file_name = format!("{}.{}", Uuid::new_v4(), ext);
+        let dest = assets_dir.join(&file_name);
+        fs::write(&dest, bytes).map_err(|e| format!("Failed writing note image: {}", e))?;
+        let rel = format!(".phour/note-assets/{}", file_name);
+        return Ok((rel, dest.to_string_lossy().to_string()));
+    }
+
+    Err("Provide an image file or data URL".to_string())
+}
+
+pub fn resolve_note_asset_path(vault_path: &Path, relative_path: &str) -> Result<PathBuf, String> {
+    let normalized = relative_path.trim().replace('\\', "/");
+    let file_name = normalized
+        .strip_prefix(".phour/note-assets/")
+        .ok_or_else(|| "Invalid note asset path".to_string())?;
+    if file_name.is_empty()
+        || file_name.contains('/')
+        || file_name.contains('\\')
+        || file_name.contains("..")
+    {
+        return Err("Unsafe note asset path".to_string());
+    }
+    let assets_dir = vault_path.join(".phour").join("note-assets");
+    let candidate = assets_dir.join(file_name);
+    if !candidate.is_file() {
+        return Err("Note asset file not found".to_string());
+    }
+    Ok(candidate)
+}
+
 fn save_canvas_image_to_vault(
     vault_path: &Path,
     source_image_path: Option<&str>,
@@ -2190,6 +2274,8 @@ pub fn export_workspace_backup_zip(
     add_dir_to_zip(&mut zip, &vault_path.join("stickies"), &vault_path.join("stickies"), "stickies", options)?;
     let canvas_assets = vault_path.join(".phour").join("canvas-assets");
     add_dir_to_zip(&mut zip, &canvas_assets, &canvas_assets, ".phour/canvas-assets", options)?;
+    let note_assets = vault_path.join(".phour").join("note-assets");
+    add_dir_to_zip(&mut zip, &note_assets, &note_assets, ".phour/note-assets", options)?;
 
     let db_path = vault_path.join(".phour").join("phour.db");
     if db_path.exists() {
@@ -2452,6 +2538,24 @@ mod tests {
 
         let _ = fs::remove_file(&ext_src);
         let _ = fs::remove_dir_all(&out_dir);
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn note_asset_saves_safely_and_blocks_path_traversal() {
+        let vault = temp_vault("note-asset");
+        let tiny_png_data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
+        let (rel, abs) = save_note_asset_to_vault(&vault, None, Some(tiny_png_data))
+            .expect("save data url asset");
+        assert!(rel.starts_with(".phour/note-assets/"));
+        assert!(Path::new(&abs).is_file());
+
+        let resolved = resolve_note_asset_path(&vault, &rel).expect("resolve valid asset");
+        assert_eq!(resolved, PathBuf::from(&abs));
+
+        assert!(resolve_note_asset_path(&vault, ".phour/note-assets/../../secret.txt").is_err());
+        assert!(resolve_note_asset_path(&vault, "notes/other.md").is_err());
+
         let _ = fs::remove_dir_all(&vault);
     }
 }

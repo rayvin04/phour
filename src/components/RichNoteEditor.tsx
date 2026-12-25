@@ -1,5 +1,6 @@
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import Highlight from '@tiptap/extension-highlight'
+import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import TaskItem from '@tiptap/extension-task-item'
@@ -22,6 +23,7 @@ import {
   Heading2,
   Heading3,
   Highlighter,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -37,6 +39,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, forwardRef } from 'react'
 import { normalizeRichMarkdown } from '@/lib/obsidian-vault'
+import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import type { NoteItem } from '@/types/phour'
 
 const lowlight = createLowlight(common)
@@ -80,7 +83,7 @@ interface SlashCommandItem {
   label: string
   hint: string
   icon: typeof Heading1
-  run: (editor: Editor, openWikiPicker: () => void) => void
+  run: (editor: Editor, openWikiPicker: () => void, pickImage: () => void) => void
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
@@ -155,6 +158,13 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     run: (ed) => ed.chain().focus().setHorizontalRule().run(),
   },
   {
+    id: 'image',
+    label: 'Image',
+    hint: 'Insert image or paste screenshot',
+    icon: ImagePlus,
+    run: (_ed, _openWiki, pickImage) => pickImage(),
+  },
+  {
     id: 'wikilink',
     label: 'Link Note [[...]]',
     hint: 'Insert Obsidian wikilink',
@@ -211,6 +221,44 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
 
     const lastEmittedRef = useRef<string>(markdown)
     const editorRootRef = useRef<HTMLDivElement | null>(null)
+    const fileInputRef = useRef<HTMLInputElement | null>(null)
+    const relToDataRef = useRef<Map<string, string>>(new Map())
+    const dataToRelRef = useRef<Map<string, string>>(new Map())
+
+    const serializeWithRelAssets = (rawMd: string) => {
+      let out = normalizeRichMarkdown(rawMd)
+      for (const [dataUrl, rel] of dataToRelRef.current.entries()) {
+        if (dataUrl && rel && dataUrl !== rel && out.includes(dataUrl)) {
+          out = out.split(dataUrl).join(rel)
+        }
+      }
+      return out
+    }
+
+    const hydrateMarkdownAssets = async (md: string): Promise<string> => {
+      const matches = [...md.matchAll(/!\[[^\]]*\]\((\.phour\/note-assets\/[^)\s]+)\)/g)]
+      if (matches.length === 0) return md
+      let hydrated = md
+      for (const m of matches) {
+        const rel = m[1]
+        let dataUrl = relToDataRef.current.get(rel)
+        if (!dataUrl) {
+          try {
+            dataUrl = await phourApi.readNoteAsset(rel)
+            if (dataUrl && dataUrl.startsWith('data:')) {
+              relToDataRef.current.set(rel, dataUrl)
+              dataToRelRef.current.set(dataUrl, rel)
+            }
+          } catch {
+            continue
+          }
+        }
+        if (dataUrl && dataUrl !== rel) {
+          hydrated = hydrated.split(`(${rel})`).join(`(${dataUrl})`)
+        }
+      }
+      return hydrated
+    }
 
     const extensions = useMemo(
       () => [
@@ -226,6 +274,10 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
         }),
         Underline,
         Highlight.configure({ multicolor: false }),
+        Image.configure({
+          allowBase64: true,
+          HTMLAttributes: { class: 'phour-note-img' },
+        }),
         TextAlign.configure({ types: ['heading', 'paragraph'] }),
         Placeholder.configure({
           placeholder: "Start writing, type '/' for blocks, or '[[' to link another note...",
@@ -286,6 +338,29 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
             }
             return false
           },
+          handlePaste: (_view, event) => {
+            const items = event.clipboardData?.items
+            if (!items) return false
+            for (const item of Array.from(items)) {
+              if (item.type.startsWith('image/')) {
+                const file = item.getAsFile()
+                if (!file) continue
+                event.preventDefault()
+                void insertImageFile(file)
+                return true
+              }
+            }
+            return false
+          },
+          handleDrop: (_view, event) => {
+            const files = event.dataTransfer?.files
+            if (!files || files.length === 0) return false
+            const img = Array.from(files).find((f) => f.type.startsWith('image/'))
+            if (!img) return false
+            event.preventDefault()
+            void insertImageFile(img)
+            return true
+          },
           handleClick: (_view, _pos, event) => {
             const target = event.target as HTMLElement | null
             // Ctrl+Click or Alt+Click on any [[Wikilink]] text jumps straight to that note
@@ -302,7 +377,7 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
           },
         },
         onUpdate: ({ editor: cur }) => {
-          const next = normalizeRichMarkdown(cur.getMarkdown())
+          const next = serializeWithRelAssets(cur.getMarkdown())
           lastEmittedRef.current = next
           onChangeMarkdown(next)
           forceRender((n) => n + 1)
@@ -318,12 +393,72 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
     )
 
     // Sync external markdown updates (e.g. from Source mode or Floating Sticky Note)
+    // and resolve any `.phour/note-assets/` relative image paths for display.
     useEffect(() => {
-      if (!editor) return
-      if (markdown === lastEmittedRef.current) return
+      if (!editor || editor.isDestroyed) return
+      let cancelled = false
+      const hasLocalAssets = markdown.includes('.phour/note-assets/')
+      if (markdown === lastEmittedRef.current && !hasLocalAssets) return
       lastEmittedRef.current = markdown
-      editor.commands.setContent(markdown || '', { contentType: 'markdown' })
+      if (!hasLocalAssets) {
+        try {
+          editor.commands.setContent(markdown || '', { contentType: 'markdown' })
+        } catch {
+          // Editor mid-teardown while switching notes
+        }
+        return
+      }
+      void (async () => {
+        const displayMd = await hydrateMarkdownAssets(markdown)
+        if (cancelled || editor.isDestroyed) return
+        try {
+          editor.commands.setContent(displayMd || '', { contentType: 'markdown' })
+        } catch {
+          // Editor mid-teardown while switching notes
+        }
+      })()
+      return () => {
+        cancelled = true
+      }
     }, [editor, markdown])
+
+    const insertSavedAsset = async (
+      asset: { relativePath: string; dataUrl: string },
+      alt = 'Image',
+    ) => {
+      if (!editor) return
+      if (asset.relativePath && asset.dataUrl && asset.relativePath !== asset.dataUrl) {
+        relToDataRef.current.set(asset.relativePath, asset.dataUrl)
+        dataToRelRef.current.set(asset.dataUrl, asset.relativePath)
+      }
+      const src = asset.dataUrl || asset.relativePath
+      if (!src) return
+      editor.chain().focus().setImage({ src, alt }).run()
+    }
+
+    const insertImageFile = async (file: File) => {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('Failed reading image'))
+        reader.readAsDataURL(file)
+      })
+      if (!dataUrl) return
+      const saved = await phourApi.saveNoteAsset({ imageDataUrl: dataUrl })
+      await insertSavedAsset(saved, file.name.replace(/\.[^.]+$/, '') || 'Image')
+    }
+
+    const triggerPickImage = async () => {
+      if (isTauriRuntime()) {
+        const picked = await phourApi.pickImageDialog()
+        if (!picked) return
+        const saved = await phourApi.saveNoteAsset({ sourceImagePath: picked })
+        const name = picked.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Image'
+        await insertSavedAsset(saved, name)
+      } else {
+        fileInputRef.current?.click()
+      }
+    }
 
     useImperativeHandle(
       ref,
@@ -370,11 +505,17 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
           editor.chain().focus().deleteRange({ from: from - 1, to: from }).run()
         }
       }
-      cmd.run(editor, () => {
-        setWikiQuery('')
-        setWikiIdx(0)
-        setWikiOpen(true)
-      })
+      cmd.run(
+        editor,
+        () => {
+          setWikiQuery('')
+          setWikiIdx(0)
+          setWikiOpen(true)
+        },
+        () => {
+          void triggerPickImage()
+        },
+      )
     }
 
     const pickWikiTarget = (title: string) => {
@@ -614,6 +755,12 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
             <Link2 size={14} />
           </ToolbarBtn>
           <ToolbarBtn
+            label="Insert image (or paste screenshot Ctrl+V)"
+            onClick={() => void triggerPickImage()}
+          >
+            <ImagePlus size={14} />
+          </ToolbarBtn>
+          <ToolbarBtn
             label="Link another vault note ([[...]])"
             onClick={() => {
               setWikiQuery('')
@@ -795,6 +942,17 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
         )}
 
         {/* Editor Scroll Surface */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            if (file) void insertImageFile(file)
+            e.currentTarget.value = ''
+          }}
+        />
         <div className={`rich-note-scroll ${readableWidth ? 'readable-measure' : ''}`}>
           <EditorContent editor={editor} />
         </div>

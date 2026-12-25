@@ -675,6 +675,29 @@ export const phourApi = {
       await invoke('open_note_in_main', { noteId })
     }
   },
+  async saveNoteAsset(input: {
+    sourceImagePath?: string
+    imageDataUrl?: string
+  }): Promise<{ relativePath: string; absolutePath: string; dataUrl: string }> {
+    if (isTauriRuntime()) {
+      return invoke('save_note_asset', {
+        sourceImagePath: input.sourceImagePath ?? null,
+        imageDataUrl: input.imageDataUrl ?? null,
+      })
+    }
+    // Browser preview stores data URL directly so paste/upload works identically
+    const dataUrl = input.imageDataUrl ?? ''
+    return { relativePath: dataUrl, absolutePath: dataUrl, dataUrl }
+  },
+  async readNoteAsset(relativePath: string): Promise<string> {
+    if (relativePath.startsWith('data:') || relativePath.startsWith('http://') || relativePath.startsWith('https://')) {
+      return relativePath
+    }
+    if (isTauriRuntime()) {
+      return invoke('read_note_asset', { relativePath })
+    }
+    return relativePath
+  },
   async subscribeFocusNote(handler: (noteId: string) => void): Promise<() => void> {
     if (!isTauriRuntime()) return () => {}
     return listen<string>('phour://focus-note', (ev) => {

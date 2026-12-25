@@ -1,10 +1,12 @@
 import {
   ArrowUpRight,
   BookOpen,
+  CalendarDays,
   Check,
   Columns2,
   Download,
   ExternalLink,
+  FileCode2,
   FileDown,
   FilePlus,
   FileText,
@@ -14,10 +16,12 @@ import {
   LayoutGrid,
   Link2,
   ListTree,
+  Network,
   PanelRightClose,
   PanelRightOpen,
   Pin,
   PinOff,
+  Printer,
   Rows3,
   Search,
   StickyNote,
@@ -28,9 +32,17 @@ import { AnimatePresence, m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { RichNoteEditor, type RichNoteEditorHandle } from '@/components/RichNoteEditor'
+import { VaultGraphView } from '@/components/VaultGraphView'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { extFromFileName, formatExtLabel, getFileBadgeClass } from '@/lib/file-badges'
 import { countWords, parseMarkdownBlocks, tokenizeInline } from '@/lib/markdown'
+import {
+  buildPrintableNoteHtml,
+  formatLongDate,
+  NOTE_TEMPLATES,
+  printNoteAsPdf,
+  type NoteTemplate,
+} from '@/lib/note-templates'
 import {
   computeBacklinks,
   estimateReadingMinutes,
@@ -39,7 +51,8 @@ import {
   extractWikilinks,
 } from '@/lib/obsidian-vault'
 import { phourApi } from '@/lib/phour-bridge'
-import type { DocxDocument, NoteItem, OpenedFile, Profile } from '@/types/phour'
+import { todayIso } from '@/lib/theme'
+import type { DocxDocument, NoteItem, OpenedFile, Profile, Task } from '@/types/phour'
 
 export interface ActiveExternalState {
   path: string
@@ -54,12 +67,15 @@ interface NotesViewProps {
   profile: Profile | undefined
   customCoverUrl: string | null
   notes: NoteItem[]
+  tasks: Task[]
   openedFiles: OpenedFile[]
   selectedNoteId: string | null
   activeExternal: ActiveExternalState | null
   onSelectNoteId: (id: string | null) => void
   onSetActiveExternal: (ext: ActiveExternalState | null) => void
   onCreateNote: (ext: 'md' | 'txt', folder?: string) => Promise<NoteItem>
+  onOpenDailyNote: () => Promise<void>
+  onOpenVaultSearch: () => void
   onSaveNote: (id: string, patch: { title?: string; content?: string; folder?: string; pinned?: boolean }) => Promise<void>
   onDeleteNote: (id: string) => Promise<void>
   onPopSticky: (noteId: string) => void
@@ -86,19 +102,23 @@ export function NotesView({
   profile,
   customCoverUrl,
   notes,
+  tasks,
   openedFiles,
   selectedNoteId,
   activeExternal,
   onSelectNoteId,
   onSetActiveExternal,
   onCreateNote,
+  onOpenDailyNote,
+  onOpenVaultSearch,
   onSaveNote,
   onDeleteNote,
   onPopSticky,
   onNotesMutated,
   onOpenedFilesChanged,
 }: NotesViewProps) {
-  const [layout, setLayout] = useState<'split' | 'grid'>('split')
+  const [layout, setLayout] = useState<'split' | 'grid' | 'graph'>('split')
+  const [templatesOpen, setTemplatesOpen] = useState(false)
   const [folderFilter, setFolderFilter] = useState<string>('__all__')
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -391,6 +411,47 @@ export function NotesView({
     }
   }
 
+  const handleNewFromTemplate = async (template: NoteTemplate) => {
+    setTemplatesOpen(false)
+    await flushPendingSave()
+    onSetActiveExternal(null)
+    if (template.id === 'daily') {
+      await onOpenDailyNote()
+      setLayout('split')
+      return
+    }
+    const built = template.build({
+      today: todayIso(),
+      formattedDate: formatLongDate(),
+      openTasks: tasks,
+    })
+    const created = await phourApi.createNote({
+      title: built.title,
+      content: built.content,
+      extension: 'md',
+      folder: built.folder,
+    })
+    onNotesMutated()
+    onSelectNoteId(created.id)
+    setDraftTitle(created.title)
+    setDraftContent(created.content)
+    setDraftFolder(created.folder ?? '')
+    setLayout('split')
+  }
+
+  const getExportHtml = () => {
+    const richHtml = richEditorRef.current?.getHtml()
+    if (richHtml && editorMode === 'rich') return richHtml
+    // Simple safe fallback if exporting while in Source/Split mode
+    return draftContent
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .split(/\n\n+/)
+      .map((p) => `<p>${p.replace(/\n/g, '<br />')}</p>`)
+      .join('\n')
+  }
+
   const showInspector = !activeExternal && Boolean(selected) && inspectorOpen && layout === 'split'
 
   return (
@@ -399,7 +460,7 @@ export function NotesView({
         profile={profile}
         customCoverUrl={customCoverUrl}
         title="Notes & Vault"
-        subtitle="Rich formatting, [[wikilinks]], outline, backlinks & #tags — saved as real .md/.txt files on disk"
+        subtitle="Rich formatting, Knowledge Graph, Daily Notes, [[wikilinks]] & #tags — 100% local files"
         actions={
           <>
             <div className="segmented">
@@ -421,10 +482,51 @@ export function NotesView({
               >
                 <LayoutGrid size={13} style={{ display: 'block' }} />
               </button>
+              <button
+                type="button"
+                className={layout === 'graph' ? 'active' : ''}
+                onClick={() => setLayout('graph')}
+                title="Interactive Knowledge Graph"
+                aria-label="Knowledge graph view"
+              >
+                <Network size={13} style={{ display: 'block' }} />
+              </button>
             </div>
+            <button
+              type="button"
+              className="btn btn-sm hero-btn"
+              onClick={onOpenVaultSearch}
+              title="Search across all vault notes (Ctrl+Shift+F)"
+            >
+              <Search size={13} />
+              <span>Search</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm hero-btn"
+              onClick={async () => {
+                await flushPendingSave()
+                await onOpenDailyNote()
+                setLayout('split')
+              }}
+              title="Open or create today's Daily Note (Ctrl+Shift+D)"
+            >
+              <CalendarDays size={13} />
+              <span>Daily</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm hero-btn"
+              onClick={() => setTemplatesOpen(true)}
+              aria-expanded={templatesOpen}
+              title="Create a note from a template"
+            >
+              <FileCode2 size={13} />
+              <span>Templates</span>
+            </button>
             <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleOpenExternalDoc()}>
               <FolderOpen size={13} />
-              <span>Open PC File</span>
+              <span>PC File</span>
             </button>
             <button type="button" className="btn btn-sm hero-btn" onClick={() => void handleNew('txt')}>
               <FilePlus size={13} />
@@ -510,7 +612,18 @@ export function NotesView({
         </div>
       )}
 
-      {layout === 'grid' ? (
+      {layout === 'graph' ? (
+        <VaultGraphView
+          notes={notes}
+          activeNoteId={selected?.id ?? null}
+          onOpenNote={(id) => void handleSelectNote(id)}
+          onOpenOrCreateWikilink={(title) => void handleOpenOrCreateWikilink(title)}
+          onFilterTag={(tag) => {
+            setTagFilter(tag)
+            setLayout('split')
+          }}
+        />
+      ) : layout === 'grid' ? (
         <div
           style={{
             display: 'grid',
@@ -1178,11 +1291,10 @@ export function NotesView({
                     <Download size={13} style={{ color: 'var(--orchid)' }} />
                     <span>Export</span>
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
                     <button
                       type="button"
                       className="btn btn-sm"
-                      style={{ flex: 1 }}
                       onClick={() =>
                         downloadLocalFile(
                           `${(draftTitle || 'note').replace(/[<>:"/\\|?*]/g, '-')}.md`,
@@ -1196,7 +1308,6 @@ export function NotesView({
                     <button
                       type="button"
                       className="btn btn-sm"
-                      style={{ flex: 1 }}
                       onClick={() =>
                         downloadLocalFile(
                           `${(draftTitle || 'note').replace(/[<>:"/\\|?*]/g, '-')}.txt`,
@@ -1207,11 +1318,111 @@ export function NotesView({
                     >
                       .txt
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        downloadLocalFile(
+                          `${(draftTitle || 'note').replace(/[<>:"/\\|?*]/g, '-')}.html`,
+                          buildPrintableNoteHtml(draftTitle || selected.title, getExportHtml()),
+                          'text/html;charset=utf-8',
+                        )
+                      }
+                    >
+                      .html
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => printNoteAsPdf(draftTitle || selected.title, getExportHtml())}
+                      title="Print or save as PDF"
+                    >
+                      <Printer size={12} />
+                      <span>PDF</span>
+                    </button>
                   </div>
                 </div>
               </m.aside>
             )}
           </AnimatePresence>
+        </div>
+      )}
+
+      {templatesOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Note templates"
+          onClick={() => setTemplatesOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 250,
+            background: 'rgba(5, 8, 13, 0.56)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <m.div
+            initial={{ opacity: 0, scale: 0.97, y: 6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(420px, 100%)',
+              borderRadius: 16,
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-strong)',
+              boxShadow: 'var(--shadow-pop)',
+              padding: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px 4px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FileCode2 size={15} style={{ color: 'var(--accent)' }} />
+                <strong style={{ fontSize: 14.5 }}>Create from Template</strong>
+              </div>
+              <button
+                type="button"
+                className="win-btn"
+                onClick={() => setTemplatesOpen(false)}
+                aria-label="Close templates"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {NOTE_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  className="note-cmd-item"
+                  style={{
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 3,
+                    padding: '10px 12px',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-app)',
+                    borderRadius: 10,
+                  }}
+                  onClick={() => void handleNewFromTemplate(tpl)}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                    <span style={{ fontWeight: 600, fontSize: 13 }}>{tpl.name}</span>
+                    <span className="pill" style={{ fontSize: 10.5 }}>{tpl.defaultFolder}</span>
+                  </div>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{tpl.description}</span>
+                </button>
+              ))}
+            </div>
+          </m.div>
         </div>
       )}
 

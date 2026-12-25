@@ -239,6 +239,33 @@ fn get_mcp_server_info() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+fn save_note_asset(
+    state: State<AppState>,
+    source_image_path: Option<String>,
+    image_data_url: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let vault = active_vault_path(&state)?;
+    let (relative_path, absolute_path) = storage::save_note_asset_to_vault(
+        &vault,
+        source_image_path.as_deref(),
+        image_data_url.as_deref(),
+    )?;
+    let data_url = files_explorer::read_file_data_url(&absolute_path)?;
+    Ok(serde_json::json!({
+        "relativePath": relative_path,
+        "absolutePath": absolute_path,
+        "dataUrl": data_url,
+    }))
+}
+
+#[tauri::command]
+fn read_note_asset(state: State<AppState>, relative_path: String) -> Result<String, String> {
+    let vault = active_vault_path(&state)?;
+    let path = storage::resolve_note_asset_path(&vault, &relative_path)?;
+    files_explorer::read_file_data_url(&path.to_string_lossy())
+}
+
+#[tauri::command]
 fn list_trashed_notes(state: State<AppState>) -> Result<Vec<TrashedNote>, String> {
     let vault = active_vault_path(&state)?;
     storage::list_trashed_notes(&vault)
@@ -1065,6 +1092,8 @@ pub fn run() {
             delete_canvas_card,
             get_mcp_server_info,
             get_diagnostics_info,
+            save_note_asset,
+            read_note_asset,
             list_trashed_notes,
             restore_trashed_note,
             export_workspace_backup_zip,

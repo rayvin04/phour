@@ -2,6 +2,13 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.3.0] — Obsidian Knowledge Graph, Daily Notes, Templates, Inline Images & Vault Search
+- **Interactive Vault Knowledge Graph (`Notes → Graph`):** Force-directed HiDPI canvas visualizing all notes, `[[wikilinks]]`, `#tags`, uncreated ghost links, and orphan notes — drag nodes, pan/zoom, filter/highlight in real time, and click any node to jump straight to that note.
+- **1-Click Daily Notes (`Ctrl+Shift+D`) & Note Templates:** Automatically opens or creates `Daily/YYYY-MM-DD.md` pre-populated with your open tasks, plus a **Templates** menu (`Daily Note`, `Meeting Notes`, `Study Summary`, `Project Spec`, `Weekly Review`).
+- **Inline Images & Screenshot Paste (`Ctrl+V`):** Paste screenshots, drag-and-drop images, or pick images directly inside Rich Notes — stored safely in `.phour/note-assets/` using portable Markdown image links and included automatically in `.zip` workspace backups.
+- **Full-Text Vault Search (`Ctrl+Shift+F`):** Search across every note's title, folder, `#tags`, and full body text with ranked results, line numbers, and highlighted snippets.
+- **Clean HTML & PDF Print Export:** Export any formatted note as standalone `.html` or print/save cleanly as a styled **PDF** right from the Inspector.
+
 ## [1.2.1] — Sticky Notes 2.0: Edge-Tuck Auto-Peek, Corner Pills, Roll-Up & Checklists
 - **Tuck to Screen Edge with Auto-Peek:** Snap any floating Sticky Note flush against the left or right edge of your monitor as a sleek `36 × 152` vertical pull-tab — hover over the tab to peek your note open, and move away to tuck it right back automatically (inspired by StickyEdges & StickyDock).
 - **Hide in Any Corner as a Compact Pill:** Park a sticky cleanly in the Top-Left, Top-Right, Bottom-Left, or Bottom-Right corner (automatically clamped above the Windows Taskbar) as a compact color-tinted pill, and click once to expand right out from that corner.

@@ -27,6 +27,11 @@ export function extractHeadings(markdown: string): NoteHeading[] {
     const text = match[2]
       .replace(/[*_`~]/g, '')
       .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, alias) => alias || target)
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
       .trim()
     if (text) {
       headings.push({ level, text, index: idx++ })
@@ -149,4 +154,167 @@ export function normalizeRichMarkdown(markdown: string): string {
     .join('')
 
   return cleaned.replace(/\n{3,}/g, '\n\n')
+}
+
+export interface VaultGraphNode {
+  id: string
+  label: string
+  kind: 'note' | 'ghost' | 'tag'
+  noteId?: string
+  folder?: string
+  degree: number
+  isOrphan: boolean
+}
+
+export interface VaultGraphEdge {
+  source: string
+  target: string
+  kind: 'wikilink' | 'tag'
+}
+
+export interface VaultGraphData {
+  nodes: VaultGraphNode[]
+  edges: VaultGraphEdge[]
+}
+
+export function buildVaultGraph(
+  notes: NoteItem[],
+  options: { includeTags?: boolean; includeGhosts?: boolean; includeOrphans?: boolean } = {},
+): VaultGraphData {
+  const includeTags = options.includeTags ?? true
+  const includeGhosts = options.includeGhosts ?? true
+  const includeOrphans = options.includeOrphans ?? true
+
+  const nodeMap = new Map<string, VaultGraphNode>()
+  const titleToNodeId = new Map<string, string>()
+  const edges: VaultGraphEdge[] = []
+  const edgeKeys = new Set<string>()
+
+  for (const n of notes) {
+    const id = `note:${n.id}`
+    nodeMap.set(id, {
+      id,
+      label: n.title || 'Untitled',
+      kind: 'note',
+      noteId: n.id,
+      folder: n.folder || '',
+      degree: 0,
+      isOrphan: true,
+    })
+    titleToNodeId.set(n.title.trim().toLowerCase(), id)
+  }
+
+  const addEdge = (source: string, target: string, kind: 'wikilink' | 'tag') => {
+    if (source === target) return
+    const key = `${source}->${target}:${kind}`
+    if (edgeKeys.has(key)) return
+    edgeKeys.add(key)
+    edges.push({ source, target, kind })
+    const s = nodeMap.get(source)
+    const t = nodeMap.get(target)
+    if (s) {
+      s.degree += 1
+      s.isOrphan = false
+    }
+    if (t) {
+      t.degree += 1
+      t.isOrphan = false
+    }
+  }
+
+  for (const n of notes) {
+    const sourceId = `note:${n.id}`
+    for (const targetTitle of extractWikilinks(n.content)) {
+      const key = targetTitle.trim().toLowerCase()
+      let targetId = titleToNodeId.get(key)
+      if (!targetId && includeGhosts) {
+        targetId = `ghost:${key}`
+        if (!nodeMap.has(targetId)) {
+          nodeMap.set(targetId, {
+            id: targetId,
+            label: targetTitle.trim(),
+            kind: 'ghost',
+            degree: 0,
+            isOrphan: false,
+          })
+        }
+      }
+      if (targetId) {
+        addEdge(sourceId, targetId, 'wikilink')
+      }
+    }
+
+    if (includeTags) {
+      for (const tag of extractTags(n.content)) {
+        const tagId = `tag:${tag}`
+        if (!nodeMap.has(tagId)) {
+          nodeMap.set(tagId, {
+            id: tagId,
+            label: `#${tag}`,
+            kind: 'tag',
+            degree: 0,
+            isOrphan: false,
+          })
+        }
+        addEdge(sourceId, tagId, 'tag')
+      }
+    }
+  }
+
+  const nodes = [...nodeMap.values()].filter((node) => includeOrphans || !node.isOrphan)
+  const keptIds = new Set(nodes.map((n) => n.id))
+  const keptEdges = edges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target))
+
+  return { nodes, edges: keptEdges }
+}
+
+export interface VaultSearchLineHit {
+  lineNumber: number
+  text: string
+  matchStart: number
+  matchEnd: number
+}
+
+export interface VaultSearchResult {
+  note: NoteItem
+  titleMatched: boolean
+  folderMatched: boolean
+  hits: VaultSearchLineHit[]
+  score: number
+}
+
+export function searchVaultFullText(notes: NoteItem[], rawQuery: string): VaultSearchResult[] {
+  const q = rawQuery.trim().toLowerCase()
+  if (!q) return []
+
+  const results: VaultSearchResult[] = []
+  for (const note of notes) {
+    const titleLower = note.title.toLowerCase()
+    const folderLower = (note.folder || '').toLowerCase()
+    const titleMatched = titleLower.includes(q)
+    const folderMatched = folderLower.includes(q)
+
+    const hits: VaultSearchLineHit[] = []
+    const lines = note.content.replace(/\r\n/g, '\n').split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      const idx = line.toLowerCase().indexOf(q)
+      if (idx !== -1) {
+        hits.push({
+          lineNumber: i + 1,
+          text: line.trim(),
+          matchStart: idx,
+          matchEnd: idx + q.length,
+        })
+        if (hits.length >= 6) break
+      }
+    }
+
+    if (titleMatched || folderMatched || hits.length > 0) {
+      const score = (titleMatched ? 10 : 0) + (folderMatched ? 3 : 0) + hits.length * 2
+      results.push({ note, titleMatched, folderMatched, hits, score })
+    }
+  }
+
+  return results.sort((a, b) => b.score - a.score || b.note.updatedAt.localeCompare(a.note.updatedAt))
 }
