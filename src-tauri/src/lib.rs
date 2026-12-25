@@ -792,6 +792,130 @@ fn open_note_in_main(app: AppHandle, note_id: String) {
     widgets::focus_note_in_main_window(&app, &note_id);
 }
 
+#[tauri::command]
+async fn toggle_quick_capture(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || widgets::toggle_quick_capture_window(&app))
+        .await
+        .map_err(|e| format!("Failed toggling Quick Capture: {}", e))?
+}
+
+#[tauri::command]
+fn hide_quick_capture(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("widget-capture") {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+fn launch_focus_in_main(app: AppHandle, minutes: i64) {
+    widgets::launch_focus_in_main_window(&app, minutes.clamp(5, 90));
+}
+
+#[tauri::command]
+fn navigate_in_main(app: AppHandle, section: String) {
+    widgets::navigate_in_main_window(&app, &section);
+}
+
+#[tauri::command]
+async fn create_quick_sticky(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    title: String,
+    content: String,
+) -> Result<NoteItem, String> {
+    let vault = active_vault_path(&state)?;
+    let note = {
+        let conn = storage::open_profile_db(&vault)?;
+        storage::create_note(
+            &conn,
+            &vault,
+            CreateNoteInput {
+                title: if title.trim().is_empty() {
+                    "Quick Note".to_string()
+                } else {
+                    title.trim().to_string()
+                },
+                content: Some(content),
+                extension: Some("txt".to_string()),
+                color: Some("amber".to_string()),
+                folder: Some(String::new()),
+                pinned: Some(false),
+                is_sticky: Some(true),
+            },
+        )?
+    };
+    let app_for_win = app.clone();
+    let note_id = note.id.clone();
+    tauri::async_runtime::spawn_blocking(move || widgets::open_sticky_window(&app_for_win, &note_id, None))
+        .await
+        .map_err(|e| format!("Failed opening quick sticky: {}", e))??;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
+#[tauri::command]
+fn append_to_daily_note(
+    app: AppHandle,
+    state: State<AppState>,
+    text: String,
+) -> Result<NoteItem, String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("Capture text cannot be empty".to_string());
+    }
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let now_local = chrono::Local::now();
+    let today = now_local.format("%Y-%m-%d").to_string();
+    let long_date = now_local.format("%A, %B %d, %Y").to_string();
+    let stamp = now_local.format("%H:%M").to_string();
+    let line = format!("- **{}** {}", stamp, trimmed);
+
+    let existing = storage::list_notes(&conn, &vault)?
+        .into_iter()
+        .find(|n| n.title.trim() == today);
+
+    let note = if let Some(found) = existing {
+        let next_content = if found.content.trim().is_empty() {
+            line
+        } else {
+            format!("{}\n{}\n", found.content.trim_end(), line)
+        };
+        storage::update_note(
+            &conn,
+            UpdateNoteInput {
+                id: found.id,
+                title: None,
+                content: Some(next_content),
+                color: None,
+                folder: None,
+                pinned: None,
+                is_sticky: None,
+            },
+        )?
+    } else {
+        let initial = format!(
+            "# {}\n\n#daily\n\n## Notes & Scratchpad\n{}\n",
+            long_date, line
+        );
+        storage::create_note(
+            &conn,
+            &vault,
+            CreateNoteInput {
+                title: today,
+                content: Some(initial),
+                extension: Some("md".to_string()),
+                color: Some("default".to_string()),
+                folder: Some("Daily".to_string()),
+                pinned: Some(false),
+                is_sticky: Some(false),
+            },
+        )?
+    };
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
+}
+
 // ---------------------------------------------------------------------------
 // Explicit Phour Web Cloud Sync Commands
 // ---------------------------------------------------------------------------
@@ -938,6 +1062,7 @@ pub fn run() {
 
             // 1. System Tray
             let show_item = MenuItem::with_id(app, "show", "Open Phour", true, None::<&str>)?;
+            let capture_item = MenuItem::with_id(app, "quick_capture", "Quick Capture (Alt+Space)", true, None::<&str>)?;
             let sticky_item = MenuItem::with_id(app, "new_sticky", "New Sticky Note (Ctrl+Alt+N)", true, None::<&str>)?;
             let toggle_stickies_item = MenuItem::with_id(app, "toggle_stickies", "Show / Hide All Stickies (Ctrl+Alt+H)", true, None::<&str>)?;
             let todo_item = MenuItem::with_id(app, "toggle_todo", "Toggle Today Widget", true, None::<&str>)?;
@@ -947,7 +1072,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit Phour", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &sticky_item, &toggle_stickies_item, &todo_item, &habits_item, &focus_item, &close_all_item, &quit_item],
+                &[&show_item, &capture_item, &sticky_item, &toggle_stickies_item, &todo_item, &habits_item, &focus_item, &close_all_item, &quit_item],
             )?;
 
             let mut tray_builder = TrayIconBuilder::new()
@@ -960,6 +1085,12 @@ pub fn run() {
                             let _ = win.unminimize();
                             let _ = win.set_focus();
                         }
+                    }
+                    "quick_capture" => {
+                        let app_c = app.clone();
+                        std::thread::spawn(move || {
+                            let _ = widgets::toggle_quick_capture_window(&app_c);
+                        });
                     }
                     "new_sticky" => {
                         let app_c = app.clone();
@@ -1038,6 +1169,22 @@ pub fn run() {
                     let _ = widgets::toggle_all_stickies(&app_for_hide);
                 }
             });
+
+            //    Alt+Space & Ctrl+Shift+Space -> Raycast-style Global Quick Capture
+            for capture_shortcut in [
+                Shortcut::new(Some(Modifiers::ALT), Code::Space),
+                Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space),
+            ] {
+                let app_for_cap = app.handle().clone();
+                let _ = app.global_shortcut().on_shortcut(capture_shortcut, move |_app, _s, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        let app_c = app_for_cap.clone();
+                        std::thread::spawn(move || {
+                            let _ = widgets::toggle_quick_capture_window(&app_c);
+                        });
+                    }
+                });
+            }
 
             // 3. Deep Link: phour://auth?token=...
             let app_for_deep = app.handle().clone();
@@ -1138,6 +1285,12 @@ pub fn run() {
             set_sticky_layout_mode,
             toggle_all_stickies,
             open_note_in_main,
+            toggle_quick_capture,
+            hide_quick_capture,
+            launch_focus_in_main,
+            navigate_in_main,
+            create_quick_sticky,
+            append_to_daily_note,
             has_sync_token,
             save_sync_token,
             clear_sync_token,

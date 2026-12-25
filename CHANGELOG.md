@@ -2,6 +2,16 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.4.0] — Raycast-Style Global Quick Capture (`Alt+Space`) & Local Snippets
+- **Global Floating Quick Capture Bar (`Alt+Space` / `Ctrl+Shift+Space` & Tray):** Summon a lightweight centered floating launcher from anywhere in Windows without switching windows — press `Esc` to dismiss back to your app cleanly.
+- **Natural-Language Capture Prefixes:**
+  - `t <task> tomorrow 3pm !high` → creates a local Task with parsed due date (`today`, `tomorrow`, `next week`, weekdays, `in 3d`, ISO dates), time (`3pm`, `14:30`), and priority (`!high`, `!med`, `!low`).
+  - `n <thought>` → appends a timestamped bullet straight into today's `Daily/YYYY-MM-DD.md` note (creating it automatically if needed).
+  - `s <note>` → pops out a pre-filled floating Sticky Note right onto your desktop.
+  - `f [minutes]` → opens Phour and launches a deep work Focus Runway session immediately.
+  - Plain typing → fuzzy-searches all local Notes, Tasks, Habits, Mounted PC Folders, and quick actions.
+- **100% Offline Text Snippets (`;trigger`):** Built-in Snippets tab to create, manage, and copy reusable text templates (`;standup`, `;meet`, `;bug`, or custom triggers) in one keystroke — completely local, never uploaded.
+
 ## [1.3.2] — Deep Bug-Audit & Reliability Polish
 - **Command Palette (`Ctrl+K`) Full-Vault Search:** Fixed truncation bug where notes/tasks past the first 8 items were unreachable in `Ctrl+K`, added Daily Note, Full-Text Vault Search, and Show/Hide All Stickies actions, and added keyboard auto-scroll.
 - **Focus Ambient Audio & Timer Stability:** Lifted Focus ambient soundscapes (Rain / Brown noise), mute toggle, and linked task into `App.tsx` so switching tabs never kills your ambient audio or resets your linked task; guarded `00:00` timer restarts cleanly across Focus and the Focus Widget.

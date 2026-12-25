@@ -333,10 +333,17 @@ export function SettingsView({
       <section className="card stack" style={{ gap: 12 }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">Windows Widgets & System Tray</h2>
-          <span className="pill mono">Ctrl+Alt+N · Quick Sticky</span>
+          <span className="pill mono">Alt+Space · Quick Capture</span>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => void phourApi.toggleQuickCapture()}
+          >
+            <span>Quick Capture (Alt+Space)</span>
+          </button>
           <button type="button" className="btn btn-sm" onClick={onNewSticky}>
             <StickyNote size={13} style={{ color: 'var(--amber)' }} />
             <span>New Sticky Note</span>

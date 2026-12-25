@@ -14,6 +14,7 @@ import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
 import { FocusWidgetSurface } from '@/surfaces/FocusWidgetSurface'
 import { HabitsWidgetSurface } from '@/surfaces/HabitsWidgetSurface'
+import { QuickCaptureSurface } from '@/surfaces/QuickCaptureSurface'
 import { StickySurface } from '@/surfaces/StickySurface'
 import { TodoWidgetSurface } from '@/surfaces/TodoWidgetSurface'
 import type {
@@ -62,6 +63,8 @@ export function App() {
         labelNoteId = label.slice('sticky-'.length)
       } else if (label === 'widget-todo' || label === 'widget-habits' || label === 'widget-focus') {
         labelSurface = label
+      } else if (label === 'widget-capture') {
+        labelSurface = 'quick-capture'
       }
     } catch {
       // ignore
@@ -122,6 +125,9 @@ export function App() {
   }
   if (surface === 'widget-focus') {
     return <FocusWidgetSurface />
+  }
+  if (surface === 'quick-capture') {
+    return <QuickCaptureSurface />
   }
 
   return <MainDesktopApp settings={settings} onSettingsChange={setSettings} />
@@ -231,6 +237,8 @@ function MainDesktopApp({
     void refreshAll()
     let unsub: (() => void) | undefined
     let unsubFocusNote: (() => void) | undefined
+    let unsubLaunchFocus: (() => void) | undefined
+    let unsubNavigate: (() => void) | undefined
     void phourApi
       .subscribeDataChanges((domain) => {
         if (domain === 'settings') {
@@ -254,10 +262,36 @@ function MainDesktopApp({
         if (disposed) fn()
         else unsubFocusNote = fn
       })
+    void phourApi
+      .subscribeLaunchFocus((mins) => {
+        const clamped = Math.min(90, Math.max(5, mins || 25))
+        setFocusMinutes(clamped)
+        setFocusSecondsLeft(clamped * 60)
+        focusStartedAtRef.current = new Date().toISOString()
+        setFocusRunning(true)
+        setSection('focus')
+      })
+      .then((fn) => {
+        if (disposed) fn()
+        else unsubLaunchFocus = fn
+      })
+    void phourApi
+      .subscribeNavigate((targetSection) => {
+        const valid: NavSection[] = ['home', 'tasks', 'habits', 'focus', 'notes', 'canvas', 'files', 'settings']
+        if (valid.includes(targetSection as NavSection)) {
+          setSection(targetSection as NavSection)
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn()
+        else unsubNavigate = fn
+      })
     return () => {
       disposed = true
       unsub?.()
       unsubFocusNote?.()
+      unsubLaunchFocus?.()
+      unsubNavigate?.()
     }
   }, [refreshAll, onSettingsChange])
 

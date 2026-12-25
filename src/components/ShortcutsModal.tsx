@@ -11,6 +11,7 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
   {
     title: 'Global & Quick Actions',
     items: [
+      { keys: 'Alt + Space', label: 'Global Quick Capture bar (anywhere in Windows · fallback Ctrl+Shift+Space)' },
       { keys: 'Ctrl + K', label: 'Open universal Command Palette' },
       { keys: 'Ctrl + \\', label: 'Toggle sidebar (works everywhere)' },
       { keys: 'Ctrl + Alt + N', label: 'Pop out floating Sticky Note (anywhere in Windows)' },

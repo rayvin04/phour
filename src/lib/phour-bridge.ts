@@ -675,6 +675,60 @@ export const phourApi = {
       await invoke('open_note_in_main', { noteId })
     }
   },
+  async toggleQuickCapture(): Promise<boolean> {
+    if (isTauriRuntime()) return invoke('toggle_quick_capture')
+    return true
+  },
+  async hideQuickCapture(): Promise<void> {
+    if (isTauriRuntime()) await invoke('hide_quick_capture')
+  },
+  async launchFocusInMain(minutes: number): Promise<void> {
+    if (isTauriRuntime()) await invoke('launch_focus_in_main', { minutes })
+  },
+  async navigateInMain(section: string): Promise<void> {
+    if (isTauriRuntime()) await invoke('navigate_in_main', { section })
+  },
+  async createQuickSticky(title: string, content: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('create_quick_sticky', { title, content })
+    return this.createNote({ title, content, extension: 'txt', color: 'amber', isSticky: true })
+  },
+  async appendToDailyNote(text: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('append_to_daily_note', { text })
+    const now = new Date()
+    const y = now.getFullYear()
+    const m = String(now.getMonth() + 1).padStart(2, '0')
+    const d = String(now.getDate()).padStart(2, '0')
+    const today = `${y}-${m}-${d}`
+    const hh = String(now.getHours()).padStart(2, '0')
+    const mm = String(now.getMinutes()).padStart(2, '0')
+    const line = `- **${hh}:${mm}** ${text.trim()}`
+    const list = await this.listNotes()
+    const existing = list.find((n) => n.title.trim() === today)
+    if (existing) {
+      return this.updateNote({
+        id: existing.id,
+        content: `${existing.content.trimEnd()}\n${line}\n`,
+      })
+    }
+    return this.createNote({
+      title: today,
+      content: `# ${today}\n\n#daily\n\n## Notes & Scratchpad\n${line}\n`,
+      extension: 'md',
+      folder: 'Daily',
+    })
+  },
+  async subscribeCaptureOpened(handler: () => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {}
+    return listen<boolean>('phour://capture-opened', () => handler())
+  },
+  async subscribeLaunchFocus(handler: (minutes: number) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {}
+    return listen<number>('phour://launch-focus', (ev) => handler(ev.payload))
+  },
+  async subscribeNavigate(handler: (section: string) => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {}
+    return listen<string>('phour://navigate', (ev) => handler(ev.payload))
+  },
   async saveNoteAsset(input: {
     sourceImagePath?: string
     imageDataUrl?: string
@@ -720,7 +774,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.3.2',
+      appVersion: '1.4.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',

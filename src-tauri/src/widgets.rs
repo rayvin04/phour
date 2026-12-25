@@ -267,6 +267,89 @@ pub fn focus_note_in_main_window(app: &AppHandle, note_id: &str) {
     let _ = app.emit("phour://focus-note", note_id.to_string());
 }
 
+pub fn launch_focus_in_main_window(app: &AppHandle, minutes: i64) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    let _ = app.emit("phour://launch-focus", minutes);
+}
+
+pub fn navigate_in_main_window(app: &AppHandle, section: &str) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+    }
+    let _ = app.emit("phour://navigate", section.to_string());
+}
+
+fn compute_capture_position(app: &AppHandle, width: f64, height: f64) -> (f64, f64) {
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|m| m.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let scale = m.scale_factor().max(1.0);
+        let wa = m.work_area();
+        let wx = wa.position.x as f64 / scale;
+        let wy = wa.position.y as f64 / scale;
+        let ww = (wa.size.width as f64 / scale).max(640.0);
+        let wh = (wa.size.height as f64 / scale).max(480.0);
+        let x = wx + ((ww - width) / 2.0).max(12.0);
+        let y = wy + ((wh - height) * 0.24).max(48.0);
+        return (x, y);
+    }
+    (410.0, 140.0)
+}
+
+/// Raycast-style global floating Quick Capture launcher (`Alt+Space` / `Ctrl+Shift+Space`).
+pub fn toggle_quick_capture_window(app: &AppHandle) -> Result<bool, String> {
+    const LABEL: &str = "widget-capture";
+    const WIDTH: f64 = 620.0;
+    const HEIGHT: f64 = 450.0;
+
+    if let Some(win) = app.get_webview_window(LABEL) {
+        let visible = win.is_visible().unwrap_or(false);
+        if visible {
+            let _ = win.hide();
+            return Ok(false);
+        } else {
+            let (x, y) = compute_capture_position(app, WIDTH, HEIGHT);
+            let _ = win.set_position(tauri::Position::Logical(LogicalPosition::new(x, y)));
+            let _ = win.show();
+            let _ = win.unminimize();
+            let _ = win.set_always_on_top(true);
+            let _ = win.set_focus();
+            let _ = app.emit("phour://capture-opened", true);
+            return Ok(true);
+        }
+    }
+
+    let (x, y) = compute_capture_position(app, WIDTH, HEIGHT);
+    let init_script = "window.__PHOUR_SURFACE__ = { surface: \"quick-capture\" };";
+
+    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+        .title("Phour Quick Capture")
+        .inner_size(WIDTH, HEIGHT)
+        .min_inner_size(WIDTH, 320.0)
+        .position(x, y)
+        .background_color(Color(11, 16, 24, 255))
+        .initialization_script(init_script)
+        .decorations(false)
+        .shadow(true)
+        .always_on_top(true)
+        .focused(true)
+        .visible(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .build()
+        .map_err(|e| format!("Failed opening Quick Capture window: {}", e))?;
+
+    Ok(true)
+}
+
 pub fn toggle_desktop_widget(app: &AppHandle, kind: &str) -> Result<bool, String> {
     let (label, title, surface, width, height, pos_x, pos_y) = match kind {
         "todo" => (
