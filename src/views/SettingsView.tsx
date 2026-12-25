@@ -115,6 +115,23 @@ export function SettingsView({
 
   useEffect(() => {
     void refreshSync()
+    let disposed = false
+    let unsub: (() => void) | undefined
+    void phourApi
+      .subscribeSyncConnected(() => {
+        if (!disposed) {
+          setSyncMessage('Connected to Phour Web via deep link!')
+          void refreshSync()
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn()
+        else unsub = fn
+      })
+    return () => {
+      disposed = true
+      unsub?.()
+    }
   }, [activeProfile?.id])
 
   const handleCreateProfile = async (e: React.FormEvent) => {
@@ -323,6 +340,14 @@ export function SettingsView({
           <button type="button" className="btn btn-sm" onClick={onNewSticky}>
             <StickyNote size={13} style={{ color: 'var(--amber)' }} />
             <span>New Sticky Note</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void phourApi.toggleAllStickies()}
+          >
+            <StickyNote size={13} style={{ color: 'var(--text-secondary)' }} />
+            <span>Show / Hide All Stickies (Ctrl+Alt+H)</span>
           </button>
           <button type="button" className="btn btn-sm" onClick={() => onToggleWidget('todo')}>
             <LayoutGrid size={13} style={{ color: 'var(--cyan)' }} />

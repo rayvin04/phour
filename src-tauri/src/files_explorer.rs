@@ -219,7 +219,7 @@ pub fn read_file_data_url(file_path: &str) -> Result<String, String> {
 
 fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = chunk[0] as usize;
         let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
@@ -264,7 +264,7 @@ mod tests {
         write_text_file(
             ok_file.to_str().unwrap(),
             "updated",
-            &[allowed_dir.clone()],
+            std::slice::from_ref(&allowed_dir),
             &[],
         )
         .expect("write inside allowed root");
@@ -274,7 +274,7 @@ mod tests {
         let exe_res = write_text_file(
             exe_file.to_str().unwrap(),
             "bad",
-            &[allowed_dir.clone()],
+            std::slice::from_ref(&allowed_dir),
             &[],
         );
         assert!(exe_res.is_err());
@@ -283,7 +283,7 @@ mod tests {
         let out_res = write_text_file(
             outside_file.to_str().unwrap(),
             "hacked",
-            &[allowed_dir.clone()],
+            std::slice::from_ref(&allowed_dir),
             &[],
         );
         assert!(out_res.is_err());
@@ -293,8 +293,8 @@ mod tests {
         write_text_file(
             outside_file.to_str().unwrap(),
             "authorized",
-            &[allowed_dir],
-            &[outside_file.clone()],
+            std::slice::from_ref(&allowed_dir),
+            std::slice::from_ref(&outside_file),
         )
         .expect("write explicitly allowed file");
         assert_eq!(fs::read_to_string(&outside_file).unwrap(), "authorized");

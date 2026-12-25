@@ -319,6 +319,13 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
             spellcheck: 'true',
           },
           handleKeyDown: (_view, event) => {
+            if (event.key === 'Escape') {
+              setBubblePos(null)
+              setLinkPromptOpen(false)
+              setSlashOpen(false)
+              setWikiOpen(false)
+              return false
+            }
             if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
               const sel = _view.state.selection
               const before = sel.$from.parent.textBetween(0, sel.$from.parentOffset)
@@ -1127,7 +1134,12 @@ export const RichNoteEditor = forwardRef<RichNoteEditorHandle, RichNoteEditorPro
             e.currentTarget.value = ''
           }}
         />
-        <div className={`rich-note-scroll ${readableWidth ? 'readable-measure' : ''}`}>
+        <div
+          className={`rich-note-scroll ${readableWidth ? 'readable-measure' : ''}`}
+          onScroll={() => {
+            if (bubblePos) setBubblePos(null)
+          }}
+        >
           <EditorContent editor={editor} />
         </div>
       </div>

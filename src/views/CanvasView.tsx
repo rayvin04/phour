@@ -36,6 +36,11 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
   const [dragOverBoard, setDragOverBoard] = useState(false)
   const boardRef = useRef<HTMLDivElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const loadedPathsRef = useRef<Set<string>>(new Set())
+  const draftEditsRef = useRef(draftEdits)
+  const cardsRef = useRef(cards)
+  draftEditsRef.current = draftEdits
+  cardsRef.current = cards
   const dragRef = useRef<
     | { kind: 'pan'; startX: number; startY: number; origX: number; origY: number }
     | {
@@ -61,19 +66,33 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
     | null
   >(null)
 
-  // Load local image previews for canvas image cards
+  // Flush any unsaved inline card title/body edits when switching away from Canvas
+  useEffect(() => {
+    return () => {
+      const pending = draftEditsRef.current
+      for (const [id, draft] of Object.entries(pending)) {
+        const card = cardsRef.current.find((c) => c.id === id)
+        if (!card) continue
+        const nextTitle = draft.title !== undefined ? draft.title : card.title
+        const nextContent = draft.content !== undefined ? draft.content : card.content
+        if (nextTitle !== card.title || nextContent !== card.content) {
+          void phourApi.updateCanvasCard({ id, title: nextTitle, content: nextContent })
+        }
+      }
+    }
+  }, [])
+
+  // Load local image previews for canvas image cards without re-running on state updates
   useEffect(() => {
     let cancelled = false
     for (const card of cards) {
       const path = card.imagePath
-      if (!path) continue
+      if (!path || loadedPathsRef.current.has(path)) continue
+      loadedPathsRef.current.add(path)
       if (path.startsWith('data:')) {
-        if (imageUrls[path] !== path) {
-          setImageUrls((prev) => ({ ...prev, [path]: path }))
-        }
+        setImageUrls((prev) => (prev[path] === path ? prev : { ...prev, [path]: path }))
         continue
       }
-      if (imageUrls[path]) continue
       void phourApi
         .readFileDataUrl(path)
         .then((url) => {
@@ -81,12 +100,14 @@ export function CanvasView({ cards, onCardsChanged }: CanvasViewProps) {
             setImageUrls((prev) => ({ ...prev, [path]: url }))
           }
         })
-        .catch(() => {})
+        .catch(() => {
+          loadedPathsRef.current.delete(path)
+        })
     }
     return () => {
       cancelled = true
     }
-  }, [cards, imageUrls])
+  }, [cards])
 
   const readFileAsDataUrl = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {

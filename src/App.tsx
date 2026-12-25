@@ -8,7 +8,7 @@ import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
 import { VaultSearchModal } from '@/components/VaultSearchModal'
-import { playChime } from '@/lib/focus-audio'
+import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
 import { buildDailyNoteDraft } from '@/lib/note-templates'
 import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
@@ -171,6 +171,9 @@ function MainDesktopApp({
   const [focusMinutes, setFocusMinutes] = useState(25)
   const [focusSecondsLeft, setFocusSecondsLeft] = useState(25 * 60)
   const [focusRunning, setFocusRunning] = useState(false)
+  const [focusSoundEnabled, setFocusSoundEnabled] = useState(true)
+  const [focusAmbient, setFocusAmbient] = useState<AmbientKind>('off')
+  const [focusLinkedTaskId, setFocusLinkedTaskId] = useState('')
   const focusEndMsRef = useRef<number | null>(null)
   const focusStartedAtRef = useRef<string | null>(null)
   const focusCompletedRef = useRef(false)
@@ -469,13 +472,30 @@ function MainDesktopApp({
     [showToast],
   )
 
+  // Keep Focus ambient audio alive across tab switches while session runs
+  useEffect(() => {
+    if (focusRunning && focusSoundEnabled && focusAmbient !== 'off') {
+      setAmbientSound(focusAmbient, 0.25)
+    } else {
+      setAmbientSound('off')
+    }
+  }, [focusRunning, focusSoundEnabled, focusAmbient])
+
+  useEffect(() => {
+    return () => {
+      setAmbientSound('off')
+    }
+  }, [])
+
   useEffect(() => {
     if (!focusRunning) {
       focusEndMsRef.current = null
       return
     }
     focusCompletedRef.current = false
-    focusEndMsRef.current = Date.now() + focusSecondsLeft * 1000
+    const startSecs = focusSecondsLeft > 0 ? focusSecondsLeft : focusMinutes * 60
+    if (focusSecondsLeft === 0) setFocusSecondsLeft(startSecs)
+    focusEndMsRef.current = Date.now() + startSecs * 1000
     const id = window.setInterval(() => {
       if (!focusEndMsRef.current) return
       const remaining = Math.max(0, Math.ceil((focusEndMsRef.current - Date.now()) / 1000))
@@ -485,14 +505,14 @@ function MainDesktopApp({
         focusEndMsRef.current = null
         window.clearInterval(id)
         setFocusRunning(false)
-        playChime('complete')
+        if (focusSoundEnabled) playChime('complete')
         const started = focusStartedAtRef.current ?? new Date().toISOString()
         focusStartedAtRef.current = null
         void handleCompleteFocus(focusMinutes * 60, started)
       }
     }, 250)
     return () => window.clearInterval(id)
-  }, [focusRunning, focusMinutes, handleCompleteFocus])
+  }, [focusRunning, focusMinutes, focusSoundEnabled, handleCompleteFocus])
 
   const handleSelectFocusMinutes = useCallback((mins: number) => {
     setFocusRunning(false)
@@ -611,6 +631,10 @@ function MainDesktopApp({
                       setTasks(await phourApi.listTasks())
                     }}
                     onDeleteTask={(id) => void handleDeleteTask(id)}
+                    onFocusTask={(taskId) => {
+                      setFocusLinkedTaskId(taskId)
+                      setSection('focus')
+                    }}
                   />
                 )}
 
@@ -632,11 +656,17 @@ function MainDesktopApp({
                     minutes={focusMinutes}
                     secondsLeft={focusSecondsLeft}
                     running={focusRunning}
+                    soundEnabled={focusSoundEnabled}
+                    ambient={focusAmbient}
+                    linkedTaskId={focusLinkedTaskId}
                     sessions={sessions}
                     openTasks={tasks.filter((t) => !t.archived && !t.completed)}
                     onSelectMinutes={handleSelectFocusMinutes}
                     onToggleRun={handleToggleFocusRun}
                     onReset={handleResetFocus}
+                    onToggleSound={() => setFocusSoundEnabled((s) => !s)}
+                    onSelectAmbient={setFocusAmbient}
+                    onSelectLinkedTask={setFocusLinkedTaskId}
                   />
                 )}
 
@@ -757,7 +787,10 @@ function MainDesktopApp({
               setSection('notes')
             })
           }}
+          onOpenDailyNote={() => void handleOpenDailyNote()}
+          onOpenVaultSearch={() => setVaultSearchOpen(true)}
           onNewSticky={() => void handleNewSticky()}
+          onToggleAllStickies={() => void phourApi.toggleAllStickies()}
           onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
           onOpenCoverModal={() => {
             if (activeProfile) setCoverModalProfileId(activeProfile.id)

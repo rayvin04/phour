@@ -1,6 +1,8 @@
 import {
+  CalendarDays,
   CheckSquare,
   Clock,
+  EyeOff,
   FileText,
   FolderOpen,
   Home,
@@ -26,7 +28,10 @@ interface CommandPaletteProps {
   onNavigate: (section: NavSection) => void
   onSelectNote: (noteId: string) => void
   onNewNote: () => void
+  onOpenDailyNote: () => void
+  onOpenVaultSearch: () => void
   onNewSticky: () => void
+  onToggleAllStickies: () => void
   onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
   onOpenCoverModal: () => void
   onOpenShortcuts: () => void
@@ -51,7 +56,10 @@ export function CommandPalette({
   onNavigate,
   onSelectNote,
   onNewNote,
+  onOpenDailyNote,
+  onOpenVaultSearch,
   onNewSticky,
+  onToggleAllStickies,
   onToggleWidget,
   onOpenCoverModal,
   onOpenShortcuts,
@@ -59,6 +67,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -69,6 +78,13 @@ export function CommandPalette({
   }, [open])
 
   const items = useMemo<PaletteItem[]>(() => {
+    const q = query.trim().toLowerCase()
+    const matches = (label: string, group: string, extra = '') =>
+      !q ||
+      label.toLowerCase().includes(q) ||
+      group.toLowerCase().includes(q) ||
+      extra.toLowerCase().includes(q)
+
     const base: PaletteItem[] = [
       { id: 'nav-home', label: 'Go to Home', group: 'Navigate', hint: 'Ctrl+1', icon: Home, action: () => onNavigate('home') },
       { id: 'nav-tasks', label: 'Go to Tasks', group: 'Navigate', hint: 'Ctrl+2', icon: CheckSquare, action: () => onNavigate('tasks') },
@@ -78,25 +94,33 @@ export function CommandPalette({
       { id: 'nav-canvas', label: 'Go to Spatial Canvas', group: 'Navigate', hint: 'Ctrl+6', icon: LayoutDashboard, action: () => onNavigate('canvas') },
       { id: 'nav-files', label: 'Go to Local Files', group: 'Navigate', hint: 'Ctrl+7', icon: FolderOpen, action: () => onNavigate('files') },
       { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', hint: 'Ctrl+8', icon: Settings, action: () => onNavigate('settings') },
-      { id: 'act-cover', label: 'Customize Workspace Cover', group: 'Workspace', icon: Palette, action: onOpenCoverModal },
-      { id: 'act-shortcuts', label: 'Keyboard Shortcuts', group: 'Workspace', hint: '?', icon: Keyboard, action: onOpenShortcuts },
-      { id: 'act-new-note', label: 'New Markdown Note', group: 'Desktop', hint: 'Ctrl+Shift+N', icon: FileText, action: onNewNote },
+      { id: 'act-daily', label: 'Open Today’s Daily Note', group: 'Notes', hint: 'Ctrl+Shift+D', icon: CalendarDays, action: onOpenDailyNote },
+      { id: 'act-vault-search', label: 'Full-Text Vault Search', group: 'Notes', hint: 'Ctrl+Shift+F', icon: Search, action: onOpenVaultSearch },
+      { id: 'act-new-note', label: 'New Markdown Note', group: 'Notes', hint: 'Ctrl+Shift+N', icon: FileText, action: onNewNote },
       { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
+      { id: 'act-toggle-stickies', label: 'Show / Hide All Stickies', group: 'Desktop', hint: 'Ctrl+Alt+H', icon: EyeOff, action: onToggleAllStickies },
       { id: 'act-todo', label: 'Toggle Today Widget', group: 'Desktop', icon: LayoutGrid, action: () => onToggleWidget('todo') },
       { id: 'act-habits', label: 'Toggle Habits Widget', group: 'Desktop', icon: Repeat, action: () => onToggleWidget('habits') },
       { id: 'act-focus-widget', label: 'Toggle Focus Mini-Timer Widget', group: 'Desktop', icon: Clock, action: () => onToggleWidget('focus') },
-    ]
-    const noteItems: PaletteItem[] = notes.slice(0, 8).map((n) => ({
-      id: `note-${n.id}`,
-      label: n.title,
-      group: 'Notes Vault',
-      hint: `.${n.extension}`,
-      icon: FileText,
-      action: () => onSelectNote(n.id),
-    }))
+      { id: 'act-cover', label: 'Customize Workspace Cover', group: 'Workspace', icon: Palette, action: onOpenCoverModal },
+      { id: 'act-shortcuts', label: 'Keyboard Shortcuts', group: 'Workspace', hint: '?', icon: Keyboard, action: onOpenShortcuts },
+    ].filter((item) => matches(item.label, item.group, item.hint))
+
+    // Filter across ALL vault items first so notes/tasks beyond index 8 remain searchable
+    const noteItems: PaletteItem[] = notes
+      .filter((n) => matches(n.title, 'Notes Vault', `${n.folder} ${n.excerpt}`))
+      .slice(0, q ? 20 : 8)
+      .map((n) => ({
+        id: `note-${n.id}`,
+        label: n.title,
+        group: 'Notes Vault',
+        hint: n.folder ? `${n.folder} · .${n.extension}` : `.${n.extension}`,
+        icon: FileText,
+        action: () => onSelectNote(n.id),
+      }))
     const taskItems: PaletteItem[] = tasks
-      .filter((t) => !t.archived)
-      .slice(0, 8)
+      .filter((t) => !t.archived && matches(t.title, 'Tasks', t.description ?? ''))
+      .slice(0, q ? 16 : 8)
       .map((t) => ({
         id: `task-${t.id}`,
         label: t.title,
@@ -105,35 +129,58 @@ export function CommandPalette({
         icon: CheckSquare,
         action: () => onNavigate('tasks'),
       }))
-    const habitItems: PaletteItem[] = habits.slice(0, 6).map((h) => ({
-      id: `habit-${h.id}`,
-      label: h.title,
-      group: 'Habits',
-      hint: `${h.streak}d streak`,
-      icon: Repeat,
-      action: () => onNavigate('habits'),
-    }))
-    const cardItems: PaletteItem[] = canvasCards.slice(0, 6).map((c) => ({
-      id: `card-${c.id}`,
-      label: c.title || 'Untitled card',
-      group: 'Canvas',
-      hint: 'Card',
-      icon: LayoutDashboard,
-      action: () => onNavigate('canvas'),
-    }))
-    const all = [...base, ...taskItems, ...noteItems, ...habitItems, ...cardItems]
-    if (!query.trim()) return all
-    const q = query.trim().toLowerCase()
-    return all.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.group.toLowerCase().includes(q),
-    )
-  }, [tasks, habits, notes, canvasCards, query, onNavigate, onSelectNote, onNewNote, onNewSticky, onToggleWidget, onOpenCoverModal, onOpenShortcuts])
+    const habitItems: PaletteItem[] = habits
+      .filter((h) => matches(h.title, 'Habits'))
+      .slice(0, q ? 12 : 6)
+      .map((h) => ({
+        id: `habit-${h.id}`,
+        label: h.title,
+        group: 'Habits',
+        hint: `${h.streak}d streak`,
+        icon: Repeat,
+        action: () => onNavigate('habits'),
+      }))
+    const cardItems: PaletteItem[] = canvasCards
+      .filter((c) => matches(c.title || 'Untitled card', 'Canvas', c.content))
+      .slice(0, q ? 12 : 6)
+      .map((c) => ({
+        id: `card-${c.id}`,
+        label: c.title || 'Untitled card',
+        group: 'Canvas',
+        hint: 'Card',
+        icon: LayoutDashboard,
+        action: () => onNavigate('canvas'),
+      }))
+
+    return [...base, ...noteItems, ...taskItems, ...habitItems, ...cardItems]
+  }, [
+    tasks,
+    habits,
+    notes,
+    canvasCards,
+    query,
+    onNavigate,
+    onSelectNote,
+    onNewNote,
+    onOpenDailyNote,
+    onOpenVaultSearch,
+    onNewSticky,
+    onToggleAllStickies,
+    onToggleWidget,
+    onOpenCoverModal,
+    onOpenShortcuts,
+  ])
 
   useEffect(() => {
     setSelectedIndex(0)
   }, [query])
+
+  useEffect(() => {
+    const activeEl = listRef.current?.querySelector(`[data-palette-idx="${selectedIndex}"]`) as
+      | HTMLElement
+      | null
+    activeEl?.scrollIntoView({ block: 'nearest' })
+  }, [selectedIndex])
 
   if (!open) return null
 
@@ -215,13 +262,14 @@ export function CommandPalette({
           </span>
         </div>
 
-        <div style={{ maxHeight: 340, overflowY: 'auto', padding: 6 }}>
+        <div ref={listRef} style={{ maxHeight: 340, overflowY: 'auto', padding: 6 }}>
           {items.map((item, idx) => {
             const Icon = item.icon
             const active = idx === selectedIndex
             return (
               <button
                 key={item.id}
+                data-palette-idx={idx}
                 type="button"
                 onMouseEnter={() => setSelectedIndex(idx)}
                 onClick={() => runItem(item)}

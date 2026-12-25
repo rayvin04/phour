@@ -31,7 +31,9 @@ export function FocusWidgetSurface() {
       return
     }
     completedRef.current = false
-    endMsRef.current = Date.now() + secondsLeft * 1000
+    const startSecs = secondsLeft > 0 ? secondsLeft : minutes * 60
+    if (secondsLeft === 0) setSecondsLeft(startSecs)
+    endMsRef.current = Date.now() + startSecs * 1000
     const id = window.setInterval(() => {
       if (!endMsRef.current) return
       const remaining = Math.max(0, Math.ceil((endMsRef.current - Date.now()) / 1000))

@@ -1,5 +1,5 @@
 import { ArrowRight, Check, CheckCircle2, Flame, Palette, Play, Plus, Timer } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { todayIso } from '@/lib/theme'
 import type { FocusSession, Habit, NavSection, Profile, Task } from '@/types/phour'
@@ -39,9 +39,16 @@ export function HomeView({
 }: HomeViewProps) {
   const [quickTitle, setQuickTitle] = useState('')
   const [focusPreset, setFocusPreset] = useState(25)
+  const [nowTick, setNowTick] = useState(() => Date.now())
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 60_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   const profileName = profile?.name ?? 'Personal'
 
+  const nowDate = new Date(nowTick)
   const today = todayIso()
   const activeTasks = tasks.filter((t) => !t.archived)
   const openCount = activeTasks.filter((t) => !t.completed).length
@@ -67,10 +74,10 @@ export function HomeView({
   )
   const bestStreak = habits.reduce((max, h) => Math.max(max, h.streak), 0)
 
-  const hour = new Date().getHours()
+  const hour = nowDate.getHours()
   const greeting =
     hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  const weekday = new Date().toLocaleDateString(undefined, {
+  const weekday = nowDate.toLocaleDateString(undefined, {
     weekday: 'long',
     month: 'short',
     day: 'numeric',

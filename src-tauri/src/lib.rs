@@ -1045,13 +1045,11 @@ pub fn run() {
                 for url in event.urls() {
                     if url.scheme() == "phour" && url.host_str() == Some("auth") {
                         for (k, v) in url.query_pairs() {
-                            if k == "token" && !v.trim().is_empty() {
-                                if sync::save_sync_token(&v).is_ok() {
-                                    let _ = app_for_deep.emit("phour://sync-connected", true);
-                                    if let Some(win) = app_for_deep.get_webview_window("main") {
-                                        let _ = win.show();
-                                        let _ = win.set_focus();
-                                    }
+                            if k == "token" && !v.trim().is_empty() && sync::save_sync_token(&v).is_ok() {
+                                let _ = app_for_deep.emit("phour://sync-connected", true);
+                                if let Some(win) = app_for_deep.get_webview_window("main") {
+                                    let _ = win.show();
+                                    let _ = win.set_focus();
                                 }
                             }
                         }

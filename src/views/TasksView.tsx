@@ -1,4 +1,5 @@
-import { Check, Plus, Save, Search, Trash2, X } from 'lucide-react'
+import { Check, Play, Plus, Save, Search, Trash2, X } from 'lucide-react'
+import { m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { phourApi } from '@/lib/phour-bridge'
@@ -13,6 +14,7 @@ interface TasksViewProps {
   onToggleTask: (task: Task) => void
   onUpdateTask: (input: UpdateTaskInput) => Promise<void>
   onDeleteTask: (id: string) => void
+  onFocusTask?: (taskId: string) => void
 }
 
 export function TasksView({
@@ -23,6 +25,7 @@ export function TasksView({
   onToggleTask,
   onUpdateTask,
   onDeleteTask,
+  onFocusTask,
 }: TasksViewProps) {
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
   const [tab, setTab] = useState<'all' | 'today' | 'open' | 'completed'>('all')
@@ -46,6 +49,11 @@ export function TasksView({
       return
     }
     void phourApi.listSubtasks(selectedTaskId).then(setSubtasks)
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedTaskId(null)
+    }
+    window.addEventListener('keydown', onEsc)
+    return () => window.removeEventListener('keydown', onEsc)
   }, [selectedTaskId])
 
   const [title, setTitle] = useState('')
@@ -402,150 +410,201 @@ export function TasksView({
       )}
 
       {selectedTaskId && (
-        <form onSubmit={(e) => void handleSaveDetail(e)} className="card stack" style={{ gap: 12 }}>
-          <div className="card-header" style={{ marginBottom: 0 }}>
-            <h2 className="card-title">Edit task details</h2>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setSelectedTaskId(null)}
-              aria-label="Close editor"
-              style={{ padding: '0 7px' }}
-            >
-              <X size={13} />
-            </button>
-          </div>
-
-          <input
-            className="input"
-            placeholder="Task title"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-          />
-
-          <input
-            className="input"
-            placeholder="Short summary or context (optional)"
-            value={editDescription}
-            onChange={(e) => setEditDescription(e.target.value)}
-          />
-
-          <div style={{ display: 'grid', gridTemplateColumns: '140px 160px 140px', gap: 8 }}>
-            <select
-              className="select"
-              value={editPriority}
-              onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
-            >
-              <option value="low">Low priority</option>
-              <option value="medium">Medium priority</option>
-              <option value="high">High priority</option>
-            </select>
-            <input
-              type="date"
-              className="input"
-              value={editDueDate}
-              onChange={(e) => setEditDueDate(e.target.value)}
-            />
-            <input
-              type="time"
-              className="input"
-              value={editDueTime}
-              onChange={(e) => setEditDueTime(e.target.value)}
-            />
-          </div>
-
-          <textarea
-            className="textarea"
-            rows={3}
-            placeholder="Extra notes..."
-            value={editNotes}
-            onChange={(e) => setEditNotes(e.target.value)}
-            style={{ resize: 'vertical' }}
-          />
-
-          {/* Subtasks Checklist */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Subtasks ({subtasks.filter((s) => s.completed).length}/{subtasks.length})
-            </div>
-            {subtasks.map((st) => (
-              <div key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit task details"
+          onClick={() => setSelectedTaskId(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 245,
+            background: 'rgba(5, 8, 13, 0.62)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+        >
+          <m.form
+            initial={{ opacity: 0, scale: 0.97, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', bounce: 0, duration: 0.2 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleSaveDetail(e)}
+            className="card stack"
+            style={{
+              gap: 12,
+              width: 'min(540px, 100%)',
+              maxHeight: '84vh',
+              overflowY: 'auto',
+              background: 'var(--bg-elevated)',
+              boxShadow: 'var(--shadow-pop)',
+            }}
+          >
+            <div className="card-header" style={{ marginBottom: 0 }}>
+              <h2 className="card-title">Edit task details</h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {onFocusTask && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      const id = selectedTaskId
+                      setSelectedTaskId(null)
+                      onFocusTask(id)
+                    }}
+                    title="Start a Focus session linked to this task"
+                  >
+                    <Play size={12} style={{ color: 'var(--cyan)' }} />
+                    <span>Focus</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className={`check-btn ${st.completed ? 'checked' : ''}`}
-                  style={{ width: 17, height: 17 }}
-                  aria-label={st.completed ? `Reopen subtask ${st.title}` : `Complete subtask ${st.title}`}
-                  onClick={async () => {
-                    await phourApi.toggleSubtask(st.id, !st.completed)
-                    setSubtasks((prev) =>
-                      prev.map((item) =>
-                        item.id === st.id ? { ...item, completed: !item.completed } : item,
-                      ),
-                    )
-                  }}
+                  className="btn btn-sm"
+                  onClick={() => setSelectedTaskId(null)}
+                  aria-label="Close editor"
+                  style={{ padding: '0 7px' }}
                 >
-                  {st.completed && <Check size={11} strokeWidth={2.5} />}
-                </button>
-                <span className={`row-title ${st.completed ? 'done' : ''}`} style={{ flex: 1, fontSize: 12.5 }}>
-                  {st.title}
-                </span>
-                <button
-                  type="button"
-                  className="win-btn"
-                  style={{ width: 24, height: 24 }}
-                  onClick={async () => {
-                    await phourApi.deleteSubtask(st.id)
-                    setSubtasks((prev) => prev.filter((item) => item.id !== st.id))
-                  }}
-                  aria-label="Delete subtask"
-                >
-                  <Trash2 size={12} />
+                  <X size={13} />
                 </button>
               </div>
-            ))}
-            <div style={{ display: 'flex', gap: 6 }}>
+            </div>
+
+            <input
+              autoFocus
+              className="input"
+              placeholder="Task title"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+            />
+
+            <input
+              className="input"
+              placeholder="Short summary or context (optional)"
+              value={editDescription}
+              onChange={(e) => setEditDescription(e.target.value)}
+            />
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+              <select
+                className="select"
+                value={editPriority}
+                onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
+              >
+                <option value="low">Low priority</option>
+                <option value="medium">Medium priority</option>
+                <option value="high">High priority</option>
+              </select>
               <input
+                type="date"
                 className="input"
-                style={{ height: 30, fontSize: 12.5 }}
-                placeholder="Add a subtask step..."
-                value={newSubtaskTitle}
-                onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                onKeyDown={async (e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+              />
+              <input
+                type="time"
+                className="input"
+                value={editDueTime}
+                onChange={(e) => setEditDueTime(e.target.value)}
+              />
+            </div>
+
+            <textarea
+              className="textarea"
+              rows={3}
+              placeholder="Extra notes..."
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              style={{ resize: 'vertical' }}
+            />
+
+            {/* Subtasks Checklist */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Subtasks ({subtasks.filter((s) => s.completed).length}/{subtasks.length})
+              </div>
+              {subtasks.map((st) => (
+                <div key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    className={`check-btn ${st.completed ? 'checked' : ''}`}
+                    style={{ width: 17, height: 17 }}
+                    aria-label={st.completed ? `Reopen subtask ${st.title}` : `Complete subtask ${st.title}`}
+                    onClick={async () => {
+                      await phourApi.toggleSubtask(st.id, !st.completed)
+                      setSubtasks((prev) =>
+                        prev.map((item) =>
+                          item.id === st.id ? { ...item, completed: !item.completed } : item,
+                        ),
+                      )
+                    }}
+                  >
+                    {st.completed && <Check size={11} strokeWidth={2.5} />}
+                  </button>
+                  <span className={`row-title ${st.completed ? 'done' : ''}`} style={{ flex: 1, fontSize: 12.5 }}>
+                    {st.title}
+                  </span>
+                  <button
+                    type="button"
+                    className="win-btn"
+                    style={{ width: 24, height: 24 }}
+                    onClick={async () => {
+                      await phourApi.deleteSubtask(st.id)
+                      setSubtasks((prev) => prev.filter((item) => item.id !== st.id))
+                    }}
+                    aria-label="Delete subtask"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  className="input"
+                  style={{ height: 30, fontSize: 12.5 }}
+                  placeholder="Add a subtask step..."
+                  value={newSubtaskTitle}
+                  onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                  onKeyDown={async (e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      if (!newSubtaskTitle.trim() || !selectedTaskId) return
+                      const created = await phourApi.createSubtask(selectedTaskId, newSubtaskTitle.trim())
+                      setSubtasks((prev) => [...prev, created])
+                      setNewSubtaskTitle('')
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
                     if (!newSubtaskTitle.trim() || !selectedTaskId) return
                     const created = await phourApi.createSubtask(selectedTaskId, newSubtaskTitle.trim())
                     setSubtasks((prev) => [...prev, created])
                     setNewSubtaskTitle('')
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={async () => {
-                  if (!newSubtaskTitle.trim() || !selectedTaskId) return
-                  const created = await phourApi.createSubtask(selectedTaskId, newSubtaskTitle.trim())
-                  setSubtasks((prev) => [...prev, created])
-                  setNewSubtaskTitle('')
-                }}
-              >
-                <Plus size={13} />
-                <span>Add</span>
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>Add</span>
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={() => setSelectedTaskId(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={savingDetail}>
+                <Save size={13} />
+                <span>{savingDetail ? 'Saving...' : 'Save changes'}</span>
               </button>
             </div>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="btn btn-sm" onClick={() => setSelectedTaskId(null)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={savingDetail}>
-              <Save size={13} />
-              <span>{savingDetail ? 'Saving...' : 'Save changes'}</span>
-            </button>
-          </div>
-        </form>
+          </m.form>
+        </div>
       )}
     </div>
   )

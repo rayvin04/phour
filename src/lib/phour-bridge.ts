@@ -704,6 +704,12 @@ export const phourApi = {
       handler(ev.payload)
     })
   },
+  async subscribeSyncConnected(handler: () => void): Promise<() => void> {
+    if (!isTauriRuntime()) return () => {}
+    return listen<boolean>('phour://sync-connected', () => {
+      handler()
+    })
+  },
   async getDiagnosticsInfo(): Promise<{
     appVersion: string
     os: string
@@ -714,7 +720,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.1.2',
+      appVersion: '1.3.2',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',

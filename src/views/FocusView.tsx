@@ -1,7 +1,7 @@
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
-import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
+import { type AmbientKind, playChime } from '@/lib/focus-audio'
 import type { FocusSession, Profile, Task } from '@/types/phour'
 
 interface FocusViewProps {
@@ -10,11 +10,17 @@ interface FocusViewProps {
   minutes: number
   secondsLeft: number
   running: boolean
+  soundEnabled: boolean
+  ambient: AmbientKind
+  linkedTaskId: string
   sessions: FocusSession[]
   openTasks: Task[]
   onSelectMinutes: (mins: number) => void
   onToggleRun: () => void
   onReset: () => void
+  onToggleSound: () => void
+  onSelectAmbient: (kind: AmbientKind) => void
+  onSelectLinkedTask: (taskId: string) => void
 }
 
 const MIN_MINS = 5
@@ -44,31 +50,20 @@ export function FocusView({
   minutes,
   secondsLeft,
   running,
+  soundEnabled,
+  ambient,
+  linkedTaskId,
   sessions,
   openTasks,
   onSelectMinutes,
   onToggleRun,
   onReset,
+  onToggleSound,
+  onSelectAmbient,
+  onSelectLinkedTask,
 }: FocusViewProps) {
   const [dragging, setDragging] = useState(false)
-  const [soundEnabled, setSoundEnabled] = useState(true)
-  const [ambient, setAmbient] = useState<AmbientKind>('off')
-  const [linkedTaskId, setLinkedTaskId] = useState<string>('')
   const svgRef = useRef<SVGSVGElement | null>(null)
-
-  useEffect(() => {
-    return () => {
-      setAmbientSound('off')
-    }
-  }, [])
-
-  useEffect(() => {
-    if (running && soundEnabled && ambient !== 'off') {
-      setAmbientSound(ambient, 0.25)
-    } else {
-      setAmbientSound('off')
-    }
-  }, [running, soundEnabled, ambient])
 
   const selectDuration = (m: number) => {
     const clamped = Math.min(MAX_MINS, Math.max(MIN_MINS, Math.round(m / STEP_MINS) * STEP_MINS))
@@ -285,7 +280,7 @@ export function FocusView({
           <select
             className="select"
             value={linkedTaskId}
-            onChange={(e) => setLinkedTaskId(e.target.value)}
+            onChange={(e) => onSelectLinkedTask(e.target.value)}
             style={{ fontSize: 12.5 }}
           >
             <option value="">Focusing on: Free deep work session</option>
@@ -300,7 +295,7 @@ export function FocusView({
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setSoundEnabled((s) => !s)}
+              onClick={onToggleSound}
             >
               {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
               <span>{soundEnabled ? 'Sound on' : 'Muted'}</span>
@@ -311,7 +306,7 @@ export function FocusView({
                   key={kind}
                   type="button"
                   className={ambient === kind ? 'active' : ''}
-                  onClick={() => setAmbient(kind)}
+                  onClick={() => onSelectAmbient(kind)}
                   style={{ textTransform: 'capitalize' }}
                 >
                   {kind === 'brown' ? 'Brown noise' : kind}

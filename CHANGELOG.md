@@ -2,6 +2,13 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.3.2] — Deep Bug-Audit & Reliability Polish
+- **Command Palette (`Ctrl+K`) Full-Vault Search:** Fixed truncation bug where notes/tasks past the first 8 items were unreachable in `Ctrl+K`, added Daily Note, Full-Text Vault Search, and Show/Hide All Stickies actions, and added keyboard auto-scroll.
+- **Focus Ambient Audio & Timer Stability:** Lifted Focus ambient soundscapes (Rain / Brown noise), mute toggle, and linked task into `App.tsx` so switching tabs never kills your ambient audio or resets your linked task; guarded `00:00` timer restarts cleanly across Focus and the Focus Widget.
+- **Task Detail Modal & Focus Shortcut:** Moved the Task detail & subtasks editor into a centered modal (`Esc` to close) with a 1-click **Focus** button so clicking any task in long lists opens immediately in view.
+- **Canvas Unmount Flush & Image Cache Fix:** Automatically flushes unsaved inline card edits when leaving Canvas and stops redundant image data-URL re-reads.
+- **Notes Bubble Menu, Settings Deep-Link & Midnight Rollover:** Dismisses the selection bubble bar on scroll/`Esc`, updates Settings live on `phour://sync-connected` deep links, adds a Show/Hide All Stickies control, refreshes Home greeting/date past midnight, and clears all `cargo clippy --all-targets` warnings to zero.
+
 ## [1.3.1] — Distraction-Free Notes: Highlight-to-Format Bubble Bar, Full-Screen Focus & Clean Outlines
 - **Highlight-to-Format Floating Icon Bubble Bar:** Removed the permanent 2-row formatting toolbar by default so your writing surface stays calm and distraction-free — simply **highlight any text** to reveal a sleek floating icon-only formatting bar (Headings H1–H3, Bold, Italic, Underline, Strike, Highlight, Inline Code, Align, Checklist, Quote, Link), or click the `Type` icon anytime to pin the full toolbar.
 - **Toggleable Notes List Sidebar & 1-Click Full-Screen Writing:** Collapse the left Notes list panel (`PanelLeftClose` / `PanelLeftOpen`) independently or click **Full-Screen Focus** (`Maximize2` / `Esc`) to hide the app sidebar, hero banner, filters, notes list, and inspector for pure full-screen writing.

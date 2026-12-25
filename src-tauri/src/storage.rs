@@ -1191,10 +1191,8 @@ pub fn delete_note(conn: &Connection, id: &str) -> Result<(), String> {
         if let Some(dir) = trash_dir {
             if fs::create_dir_all(&dir).is_ok() {
                 let target = dir.join(format!("{}-{}", &id[..8.min(id.len())], note.file_name));
-                if fs::rename(src, &target).is_err() {
-                    if fs::copy(src, &target).is_ok() {
-                        let _ = fs::remove_file(src);
-                    }
+                if fs::rename(src, &target).is_err() && fs::copy(src, &target).is_ok() {
+                    let _ = fs::remove_file(src);
                 }
             }
         }
@@ -1533,6 +1531,7 @@ pub fn upsert_task_from_remote(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn upsert_habit_from_remote(
     conn: &Connection,
     remote_id: &str,
@@ -1611,6 +1610,7 @@ pub fn upsert_focus_from_remote(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn upsert_note_from_remote(
     conn: &Connection,
     vault_path: &Path,
@@ -2442,7 +2442,7 @@ mod tests {
         let d4 = (today - chrono::Duration::days(4)).format("%Y-%m-%d").to_string();
 
         assert_eq!(compute_streak(&[]), 0);
-        assert_eq!(compute_streak(&[d0.clone()]), 1);
+        assert_eq!(compute_streak(std::slice::from_ref(&d0)), 1);
         assert_eq!(compute_streak(&[d2.clone(), d1.clone(), d0.clone()]), 3);
         // Yesterday-only streak stays alive until end of today
         assert_eq!(compute_streak(&[d2.clone(), d1.clone()]), 2);
