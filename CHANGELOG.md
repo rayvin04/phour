@@ -2,6 +2,12 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.2.0] — Obsidian + Google Docs Rich Notes Workbench
+- **Rich WYSIWYG + Live Markdown Editor (`TipTap v3`):** Full Google Docs-style formatting toolbar (Undo/Redo, Normal + Heading 1–4 styles, Bold `Ctrl+B`, Italic `Ctrl+I`, Underline `Ctrl+U`, Strikethrough, Highlight, Inline Code, Text Alignment, Bullet/Numbered/Interactive Checklists, Blockquotes, Syntax-Highlighted Code Blocks in 15 languages, Markdown Tables with row/column controls, Dividers, and Hyperlinks) — every `.md` note still saves cleanly as portable Markdown on disk.
+- **Slash Commands (`/`) & `[[Wikilinks]]`:** Type `/` to insert any block with keyboard navigation, or type `[[` to search and link any note in your local vault (clicking uncreated `[[Links]]` creates and opens them automatically).
+- **Obsidian Knowledge Inspector:** Collapsible right sidebar showing live **Document Outline (TOC)** with click-to-scroll headings, **Backlinks** with context snippets, **Outgoing Links**, clickable **`#tags`** (plus Vault `#tag` filter chips), reading time estimate, **Readable Line Length (`72ch`)** toggle, and 1-click `.md`/`.txt` export.
+- **3 Seamless Editor Modes:** Switch instantly between **Rich**, **Source** (raw Markdown), and **Split** (side-by-side Source + Preview).
+
 ## [1.1.2] — Local Files Explorer, Spatial Canvas Images, Sticky Fix & Security Hardening
 - **Redesigned Local Files Explorer:** Antigravity-style Side Preview pane + Expandable Full-Size modal (`Maximize2` / double-click), List / Medium Tiles / Large Image Preview Grid views, Back/Forward/Up/Refresh + clickable Breadcrumbs, instant Filter & Sort, and native inline previews for PDFs (`Blob` URL up to 25 MB), images/SVGs, `.docx`, Markdown, code/text, audio, and video.
 - **Spatial Canvas Image Cards:** Add images via file picker, `Ctrl+V` clipboard paste, or drag-and-drop (safely copied into `.phour/canvas-assets/` and included in `.zip` backups).

@@ -701,6 +701,22 @@ export function FilesView({
                     tokenizeInline(text).map((tok, j) => {
                       if (tok.type === 'bold') return <strong key={j}>{tok.value}</strong>
                       if (tok.type === 'italic') return <em key={j}>{tok.value}</em>
+                      if (tok.type === 'underline') return <u key={j}>{tok.value}</u>
+                      if (tok.type === 'highlight') {
+                        return (
+                          <mark key={j} style={{ background: 'rgba(245, 196, 81, 0.28)', color: 'inherit', borderRadius: 4, padding: '0 3px' }}>
+                            {tok.value}
+                          </mark>
+                        )
+                      }
+                      if (tok.type === 'strike') return <s key={j}>{tok.value}</s>
+                      if (tok.type === 'link') {
+                        return (
+                          <a key={j} href={tok.href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>
+                            {tok.label}
+                          </a>
+                        )
+                      }
                       if (tok.type === 'code') {
                         return (
                           <code
@@ -723,6 +739,14 @@ export function FilesView({
                   if (block.type === 'h1') return <h2 key={idx} style={{ margin: '6px 0 2px', fontSize: 19 }}>{block.text}</h2>
                   if (block.type === 'h2') return <h3 key={idx} style={{ margin: '6px 0 2px', fontSize: 16 }}>{block.text}</h3>
                   if (block.type === 'h3') return <h4 key={idx} style={{ margin: '4px 0 2px', fontSize: 14 }}>{block.text}</h4>
+                  if (block.type === 'h4') return <h5 key={idx} style={{ margin: '4px 0 2px', fontSize: 13 }}>{block.text}</h5>
+                  if (block.type === 'ordered') {
+                    return (
+                      <div key={idx} style={{ paddingLeft: 10, fontSize: 13.5, lineHeight: 1.6 }}>
+                        {block.num}. {renderInline(block.text)}
+                      </div>
+                    )
+                  }
                   if (block.type === 'hr') {
                     return <hr key={idx} style={{ border: 'none', borderTop: '1px solid var(--border-subtle)', margin: '6px 0' }} />
                   }

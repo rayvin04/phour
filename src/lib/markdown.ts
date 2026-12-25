@@ -2,10 +2,12 @@ export type MarkdownBlock =
   | { type: 'h1'; text: string }
   | { type: 'h2'; text: string }
   | { type: 'h3'; text: string }
+  | { type: 'h4'; text: string }
   | { type: 'blockquote'; text: string }
   | { type: 'code'; lang: string; content: string }
   | { type: 'checklist'; checked: boolean; text: string }
   | { type: 'bullet'; text: string }
+  | { type: 'ordered'; num: string; text: string }
   | { type: 'hr' }
   | { type: 'paragraph'; text: string }
 
@@ -13,7 +15,11 @@ export type InlineToken =
   | { type: 'text'; value: string }
   | { type: 'bold'; value: string }
   | { type: 'italic'; value: string }
+  | { type: 'underline'; value: string }
+  | { type: 'highlight'; value: string }
+  | { type: 'strike'; value: string }
   | { type: 'code'; value: string }
+  | { type: 'link'; label: string; href: string }
 
 export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
   const lines = source.replace(/\r\n/g, '\n').split('\n')
@@ -24,7 +30,7 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
     const line = lines[i]
     const trimmed = line.trim()
 
-    if (!trimmed) {
+    if (!trimmed || trimmed === '&nbsp;' || trimmed === '&#160;') {
       i++
       continue
     }
@@ -48,6 +54,11 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
       continue
     }
 
+    if (trimmed.startsWith('#### ')) {
+      blocks.push({ type: 'h4', text: trimmed.slice(5).trim() })
+      i++
+      continue
+    }
     if (trimmed.startsWith('### ')) {
       blocks.push({ type: 'h3', text: trimmed.slice(4).trim() })
       i++
@@ -92,14 +103,24 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
       continue
     }
 
+    const orderedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/)
+    if (orderedMatch) {
+      blocks.push({ type: 'ordered', num: orderedMatch[1], text: orderedMatch[2] })
+      i++
+      continue
+    }
+
     const paraLines: string[] = []
     while (
       i < lines.length &&
       lines[i].trim() !== '' &&
+      lines[i].trim() !== '&nbsp;' &&
+      lines[i].trim() !== '&#160;' &&
       !lines[i].trim().startsWith('#') &&
       !lines[i].trim().startsWith('```') &&
       !lines[i].trim().startsWith('> ') &&
       !/^[-*]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
       !/^([-*_])\1{2,}$/.test(lines[i].trim())
     ) {
       paraLines.push(lines[i].trim())
@@ -118,7 +139,8 @@ export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
 
 export function tokenizeInline(text: string): InlineToken[] {
   const tokens: InlineToken[] = []
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g
+  const pattern =
+    /(\*\*[^*]+\*\*|\+\+[^+]+\+\+|<u>[^<]+<\/u>|==[^=]+==|~~[^~]+~~|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*[^*]+\*)/g
   let lastIndex = 0
   let match: RegExpExecArray | null
 
@@ -129,8 +151,23 @@ export function tokenizeInline(text: string): InlineToken[] {
     const raw = match[0]
     if (raw.startsWith('**') && raw.endsWith('**')) {
       tokens.push({ type: 'bold', value: raw.slice(2, -2) })
+    } else if (raw.startsWith('++') && raw.endsWith('++')) {
+      tokens.push({ type: 'underline', value: raw.slice(2, -2) })
+    } else if (raw.startsWith('<u>') && raw.endsWith('</u>')) {
+      tokens.push({ type: 'underline', value: raw.slice(3, -4) })
+    } else if (raw.startsWith('==') && raw.endsWith('==')) {
+      tokens.push({ type: 'highlight', value: raw.slice(2, -2) })
+    } else if (raw.startsWith('~~') && raw.endsWith('~~')) {
+      tokens.push({ type: 'strike', value: raw.slice(2, -2) })
     } else if (raw.startsWith('`') && raw.endsWith('`')) {
       tokens.push({ type: 'code', value: raw.slice(1, -1) })
+    } else if (raw.startsWith('[') && raw.includes('](')) {
+      const linkMatch = raw.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/)
+      if (linkMatch) {
+        tokens.push({ type: 'link', label: linkMatch[1], href: linkMatch[2] })
+      } else {
+        tokens.push({ type: 'text', value: raw })
+      }
     } else if (raw.startsWith('*') && raw.endsWith('*')) {
       tokens.push({ type: 'italic', value: raw.slice(1, -1) })
     } else {

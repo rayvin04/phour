@@ -246,7 +246,9 @@ function MainDesktopApp({
         tag === 'INPUT' ||
         tag === 'TEXTAREA' ||
         tag === 'SELECT' ||
-        Boolean(target?.isContentEditable)
+        Boolean(target?.isContentEditable) ||
+        Boolean(target?.closest?.('[contenteditable="true"]'))
+      const inNotesWorkbench = Boolean(target?.closest?.('.notes-workbench'))
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?' && !inEditable) {
         e.preventDefault()
@@ -263,7 +265,20 @@ function MainDesktopApp({
         return
       }
 
-      if ((e.key.toLowerCase() === 'b' || e.key === '\\') && !e.shiftKey && !e.altKey) {
+      if (e.key === '\\' && !e.shiftKey && !e.altKey) {
+        e.preventDefault()
+        toggleSidebar()
+        return
+      }
+
+      if (
+        e.key.toLowerCase() === 'b' &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !inEditable &&
+        !inNotesWorkbench &&
+        section !== 'notes'
+      ) {
         e.preventDefault()
         toggleSidebar()
         return
@@ -288,7 +303,7 @@ function MainDesktopApp({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [toggleSidebar])
+  }, [toggleSidebar, section])
 
   const activeProfile = useMemo(
     () =>
