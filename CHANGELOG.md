@@ -2,6 +2,13 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.5.0] — Tasks 2.0: Calendar & Time-Blocking, Recurring Tasks, Natural-Language Add & Calm Evening Review
+- **Calendar & Time-Blocking View (`Tasks → Board | List | Calendar`):** Switch seamlessly into an interactive **Week Time-Block** hourly schedule (`07:00–21:00` + Anytime strip + draggable Unscheduled tray + daily Focus minutes badges) or a **Month Overview** grid — drag any task onto a day or time slot to reschedule instantly.
+- **Natural-Language Task Quick-Add:** Type phrases like `Ship Q2 deck tomorrow 3pm !high every week` directly into Tasks (or Quick Capture `Alt+Space`) and watch live detected pills for date, time, priority, and recurrence before pressing Enter.
+- **Recurring Tasks (`daily`, `weekdays`, `weekly`, `monthly`):** Stored in local SQLite (`recurrence` column) — completing a recurring task automatically spawns the next scheduled occurrence (and `weekdays` skips Saturday & Sunday cleanly).
+- **Calm Evening Review (`Evening Review` in Home, Tasks & `Ctrl+K`):** Guided 3-step shutdown modal to roll unfinished/overdue tasks to tomorrow in one click, check off today's habits, and log a 1-line win directly into today's `Daily/YYYY-MM-DD.md` note.
+- **Task ↔ Vault Note Linking:** Link any task to a local `.md`/`.txt` vault note inside Task Details and jump directly into the note from the task row or modal.
+
 ## [1.4.0] — Raycast-Style Global Quick Capture (`Alt+Space`) & Local Snippets
 - **Global Floating Quick Capture Bar (`Alt+Space` / `Ctrl+Shift+Space` & Tray):** Summon a lightweight centered floating launcher from anywhere in Windows without switching windows — press `Esc` to dismiss back to your app cleanly.
 - **Natural-Language Capture Prefixes:**

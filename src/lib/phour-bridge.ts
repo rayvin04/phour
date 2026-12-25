@@ -273,6 +273,8 @@ export const phourApi = {
       tagIds: input.tagIds ?? [],
       estimatedDuration: input.estimatedDuration ?? null,
       notes: input.notes ?? null,
+      recurrence: input.recurrence || null,
+      linkedNoteId: input.linkedNoteId || null,
       createdAt: now,
       updatedAt: now,
     }
@@ -285,18 +287,41 @@ export const phourApi = {
     const db = readPreviewDb()
     const idx = db.tasks.findIndex((t) => t.id === input.id)
     if (idx === -1) throw new Error('Task not found')
+    const prev = db.tasks[idx]
     const updated: Task = {
-      ...db.tasks[idx],
+      ...prev,
       ...input,
+      recurrence: input.recurrence !== undefined ? (input.recurrence || null) : prev.recurrence ?? null,
+      linkedNoteId: input.linkedNoteId !== undefined ? (input.linkedNoteId || null) : prev.linkedNoteId ?? null,
       completedAt:
         input.completed !== undefined
           ? input.completed
             ? new Date().toISOString()
             : null
-          : db.tasks[idx].completedAt,
+          : prev.completedAt,
       updatedAt: new Date().toISOString(),
     }
     db.tasks[idx] = updated
+    if (!prev.completed && updated.completed && updated.recurrence) {
+      const base = updated.dueDate ? new Date(`${updated.dueDate}T12:00:00`) : new Date()
+      if (updated.recurrence === 'daily') base.setDate(base.getDate() + 1)
+      else if (updated.recurrence === 'weekdays') {
+        base.setDate(base.getDate() + 1)
+        while (base.getDay() === 0 || base.getDay() === 6) base.setDate(base.getDate() + 1)
+      } else if (updated.recurrence === 'weekly') base.setDate(base.getDate() + 7)
+      else if (updated.recurrence === 'monthly') base.setMonth(base.getMonth() + 1)
+      const nextDue = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`
+      const now = new Date().toISOString()
+      db.tasks.unshift({
+        ...updated,
+        id: crypto.randomUUID(),
+        completed: false,
+        completedAt: null,
+        dueDate: nextDue,
+        createdAt: now,
+        updatedAt: now,
+      })
+    }
     writePreviewDb(db)
     return updated
   },
@@ -774,7 +799,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.4.0',
+      appVersion: '1.5.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',

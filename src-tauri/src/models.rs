@@ -63,6 +63,8 @@ pub struct Task {
     pub estimated_duration: Option<i64>,
     pub completed_at: Option<String>,
     pub notes: Option<String>,
+    pub recurrence: Option<String>, // "daily" | "weekdays" | "weekly" | "monthly"
+    pub linked_note_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -78,6 +80,8 @@ pub struct CreateTaskInput {
     pub tag_ids: Option<Vec<String>>,
     pub estimated_duration: Option<i64>,
     pub notes: Option<String>,
+    pub recurrence: Option<String>,
+    pub linked_note_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +98,8 @@ pub struct UpdateTaskInput {
     pub tag_ids: Option<Vec<String>>,
     pub estimated_duration: Option<i64>,
     pub notes: Option<String>,
+    pub recurrence: Option<String>,
+    pub linked_note_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

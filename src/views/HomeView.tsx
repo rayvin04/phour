@@ -1,4 +1,4 @@
-import { ArrowRight, Check, CheckCircle2, Flame, Palette, Play, Plus, Timer } from 'lucide-react'
+import { ArrowRight, Check, CheckCircle2, Flame, MoonStar, Palette, Play, Plus, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { todayIso } from '@/lib/theme'
@@ -19,6 +19,7 @@ interface HomeViewProps {
   onNavigate: (section: NavSection) => void
   onLaunchFocus: (minutes: number) => void
   onOpenCoverModal: () => void
+  onOpenEveningReview?: () => void
 }
 
 export function HomeView({
@@ -36,6 +37,7 @@ export function HomeView({
   onNavigate,
   onLaunchFocus,
   onOpenCoverModal,
+  onOpenEveningReview,
 }: HomeViewProps) {
   const [quickTitle, setQuickTitle] = useState('')
   const [focusPreset, setFocusPreset] = useState(25)
@@ -99,6 +101,16 @@ export function HomeView({
         subtitle={`${weekday} · ${profileName} (offline local vault)`}
         actions={
           <>
+            {onOpenEveningReview && (
+              <button
+                type="button"
+                className="btn btn-sm hero-btn"
+                onClick={onOpenEveningReview}
+              >
+                <MoonStar size={13} />
+                <span>Review</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm hero-btn"

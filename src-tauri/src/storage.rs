@@ -249,6 +249,8 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
     let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN folder TEXT NOT NULL DEFAULT ''", []);
     let _ = conn.execute("ALTER TABLE notes_index ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
     let _ = conn.execute("ALTER TABLE canvas_cards ADD COLUMN image_path TEXT", []);
+    let _ = conn.execute("ALTER TABLE tasks ADD COLUMN recurrence TEXT", []);
+    let _ = conn.execute("ALTER TABLE tasks ADD COLUMN linked_note_id TEXT", []);
     Ok(conn)
 }
 
@@ -288,6 +290,8 @@ fn seed_starter_vault(conn: &Connection, vault_path: &Path) -> Result<(), String
             tag_ids: Some(vec!["desktop".to_string()]),
             estimated_duration: Some(15),
             notes: None,
+            recurrence: None,
+            linked_note_id: None,
         },
     );
 
@@ -302,6 +306,8 @@ fn seed_starter_vault(conn: &Connection, vault_path: &Path) -> Result<(), String
             tag_ids: Some(vec!["workspace".to_string()]),
             estimated_duration: Some(10),
             notes: None,
+            recurrence: None,
+            linked_note_id: None,
         },
     );
 
@@ -490,12 +496,52 @@ pub fn update_profile_icon(
 // Tasks CRUD
 // ---------------------------------------------------------------------------
 
+pub fn next_recurrence_date(current_due: Option<&str>, recurrence: &str) -> Option<String> {
+    use chrono::{Datelike, Duration, NaiveDate, Weekday};
+    let base = current_due
+        .and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok())
+        .unwrap_or_else(|| Local::now().date_naive());
+
+    let next = match recurrence.trim().to_ascii_lowercase().as_str() {
+        "daily" => base + Duration::days(1),
+        "weekdays" => {
+            let mut d = base + Duration::days(1);
+            while matches!(d.weekday(), Weekday::Sat | Weekday::Sun) {
+                d += Duration::days(1);
+            }
+            d
+        }
+        "weekly" => base + Duration::days(7),
+        "monthly" => {
+            let (ny, nm) = if base.month() == 12 {
+                (base.year() + 1, 1)
+            } else {
+                (base.year(), base.month() + 1)
+            };
+            let mut day = base.day();
+            while NaiveDate::from_ymd_opt(ny, nm, day).is_none() && day > 1 {
+                day -= 1;
+            }
+            NaiveDate::from_ymd_opt(ny, nm, day)?
+        }
+        _ => return None,
+    };
+
+    Some(next.format("%Y-%m-%d").to_string())
+}
+
+fn normalize_recurrence(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_ascii_lowercase()).filter(|s| {
+        matches!(s.as_str(), "daily" | "weekdays" | "weekly" | "monthly")
+    })
+}
+
 pub fn list_tasks(conn: &Connection) -> Result<Vec<Task>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, remote_id, title, description, completed, archived, priority,
                     due_date, due_time, tag_ids_json, estimated_duration, completed_at,
-                    notes, created_at, updated_at
+                    notes, recurrence, linked_note_id, created_at, updated_at
              FROM tasks
              WHERE deleted_at IS NULL
              ORDER BY completed ASC, created_at DESC",
@@ -520,8 +566,10 @@ pub fn list_tasks(conn: &Connection) -> Result<Vec<Task>, String> {
                 estimated_duration: row.get(10)?,
                 completed_at: row.get(11)?,
                 notes: row.get(12)?,
-                created_at: row.get(13)?,
-                updated_at: row.get(14)?,
+                recurrence: row.get(13)?,
+                linked_note_id: row.get(14)?,
+                created_at: row.get(15)?,
+                updated_at: row.get(16)?,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -543,10 +591,12 @@ pub fn create_task(conn: &Connection, input: CreateTaskInput) -> Result<Task, St
     let priority = input.priority.unwrap_or_else(|| "medium".to_string());
     let tag_ids = input.tag_ids.unwrap_or_default();
     let tags_json = serde_json::to_string(&tag_ids).unwrap_or_else(|_| "[]".to_string());
+    let recurrence = normalize_recurrence(input.recurrence);
+    let linked_note_id = input.linked_note_id.filter(|s| !s.trim().is_empty());
 
     conn.execute(
-        "INSERT INTO tasks (id, title, description, completed, archived, priority, due_date, due_time, tag_ids_json, estimated_duration, notes, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)",
+        "INSERT INTO tasks (id, title, description, completed, archived, priority, due_date, due_time, tag_ids_json, estimated_duration, notes, recurrence, linked_note_id, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
         params![
             id,
             title,
@@ -557,6 +607,8 @@ pub fn create_task(conn: &Connection, input: CreateTaskInput) -> Result<Task, St
             tags_json,
             input.estimated_duration,
             input.notes,
+            recurrence,
+            linked_note_id,
             now
         ],
     )
@@ -576,6 +628,8 @@ pub fn create_task(conn: &Connection, input: CreateTaskInput) -> Result<Task, St
         estimated_duration: input.estimated_duration,
         completed_at: None,
         notes: input.notes,
+        recurrence,
+        linked_note_id,
         created_at: now.clone(),
         updated_at: now,
     })
@@ -586,6 +640,7 @@ pub fn update_task(conn: &Connection, input: UpdateTaskInput) -> Result<Task, St
         .into_iter()
         .find(|t| t.id == input.id)
         .ok_or_else(|| "Task not found".to_string())?;
+    let was_completed = existing.completed;
 
     if let Some(title) = input.title {
         existing.title = title.trim().to_string();
@@ -618,6 +673,12 @@ pub fn update_task(conn: &Connection, input: UpdateTaskInput) -> Result<Task, St
     if let Some(notes) = input.notes {
         existing.notes = if notes.is_empty() { None } else { Some(notes) };
     }
+    if let Some(rec) = input.recurrence {
+        existing.recurrence = normalize_recurrence(Some(rec));
+    }
+    if let Some(note_id) = input.linked_note_id {
+        existing.linked_note_id = if note_id.trim().is_empty() { None } else { Some(note_id) };
+    }
 
     existing.updated_at = now_iso();
     let tags_json = serde_json::to_string(&existing.tag_ids).unwrap_or_else(|_| "[]".to_string());
@@ -626,7 +687,7 @@ pub fn update_task(conn: &Connection, input: UpdateTaskInput) -> Result<Task, St
         "UPDATE tasks
          SET title = ?2, description = ?3, completed = ?4, archived = ?5, priority = ?6,
              due_date = ?7, due_time = ?8, tag_ids_json = ?9, estimated_duration = ?10,
-             completed_at = ?11, notes = ?12, updated_at = ?13
+             completed_at = ?11, notes = ?12, recurrence = ?13, linked_note_id = ?14, updated_at = ?15
          WHERE id = ?1",
         params![
             existing.id,
@@ -641,10 +702,35 @@ pub fn update_task(conn: &Connection, input: UpdateTaskInput) -> Result<Task, St
             existing.estimated_duration,
             existing.completed_at,
             existing.notes,
+            existing.recurrence,
+            existing.linked_note_id,
             existing.updated_at
         ],
     )
     .map_err(|e| e.to_string())?;
+
+    // Auto-spawn the next occurrence when completing a recurring task
+    if !was_completed && existing.completed {
+        if let Some(ref rec) = existing.recurrence {
+            if let Some(next_due) = next_recurrence_date(existing.due_date.as_deref(), rec) {
+                let _ = create_task(
+                    conn,
+                    CreateTaskInput {
+                        title: existing.title.clone(),
+                        description: existing.description.clone(),
+                        priority: Some(existing.priority.clone()),
+                        due_date: Some(next_due),
+                        due_time: existing.due_time.clone(),
+                        tag_ids: Some(existing.tag_ids.clone()),
+                        estimated_duration: existing.estimated_duration,
+                        notes: existing.notes.clone(),
+                        recurrence: Some(rec.clone()),
+                        linked_note_id: existing.linked_note_id.clone(),
+                    },
+                );
+            }
+        }
+    }
 
     Ok(existing)
 }
@@ -2555,6 +2641,64 @@ mod tests {
 
         assert!(resolve_note_asset_path(&vault, ".phour/note-assets/../../secret.txt").is_err());
         assert!(resolve_note_asset_path(&vault, "notes/other.md").is_err());
+
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn recurring_task_spawns_next_occurrence_and_skips_weekends() {
+        assert_eq!(next_recurrence_date(Some("2026-12-25"), "daily").as_deref(), Some("2026-12-26"));
+        // Friday -> Monday for weekdays
+        assert_eq!(next_recurrence_date(Some("2026-12-25"), "weekdays").as_deref(), Some("2026-12-28"));
+        assert_eq!(next_recurrence_date(Some("2026-12-25"), "weekly").as_deref(), Some("2027-01-01"));
+        // Month-end clamping Jan 31 -> Feb 28
+        assert_eq!(next_recurrence_date(Some("2026-01-31"), "monthly").as_deref(), Some("2026-02-28"));
+
+        let vault = temp_vault("recurrence");
+        let conn = open_profile_db(&vault).expect("open db");
+        let created = create_task(
+            &conn,
+            CreateTaskInput {
+                title: "Weekly standup prep".to_string(),
+                description: None,
+                priority: Some("high".to_string()),
+                due_date: Some("2026-12-25".to_string()),
+                due_time: Some("09:00".to_string()),
+                tag_ids: None,
+                estimated_duration: None,
+                notes: None,
+                recurrence: Some("weekly".to_string()),
+                linked_note_id: Some("note-123".to_string()),
+            },
+        )
+        .expect("create recurring task");
+
+        update_task(
+            &conn,
+            UpdateTaskInput {
+                id: created.id,
+                title: None,
+                description: None,
+                completed: Some(true),
+                archived: None,
+                priority: None,
+                due_date: None,
+                due_time: None,
+                tag_ids: None,
+                estimated_duration: None,
+                notes: None,
+                recurrence: None,
+                linked_note_id: None,
+            },
+        )
+        .expect("complete recurring task");
+
+        let all = list_tasks(&conn).expect("list tasks");
+        assert_eq!(all.len(), 2);
+        let next_open = all.iter().find(|t| !t.completed).expect("spawned next task");
+        assert_eq!(next_open.due_date.as_deref(), Some("2027-01-01"));
+        assert_eq!(next_open.recurrence.as_deref(), Some("weekly"));
+        assert_eq!(next_open.linked_note_id.as_deref(), Some("note-123"));
 
         let _ = fs::remove_dir_all(&vault);
     }

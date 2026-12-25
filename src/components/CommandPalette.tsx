@@ -9,6 +9,7 @@ import {
   Keyboard,
   LayoutDashboard,
   LayoutGrid,
+  MoonStar,
   Palette,
   Repeat,
   Search,
@@ -30,6 +31,7 @@ interface CommandPaletteProps {
   onNewNote: () => void
   onOpenDailyNote: () => void
   onOpenVaultSearch: () => void
+  onOpenEveningReview: () => void
   onNewSticky: () => void
   onToggleAllStickies: () => void
   onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
@@ -58,6 +60,7 @@ export function CommandPalette({
   onNewNote,
   onOpenDailyNote,
   onOpenVaultSearch,
+  onOpenEveningReview,
   onNewSticky,
   onToggleAllStickies,
   onToggleWidget,
@@ -96,6 +99,7 @@ export function CommandPalette({
       { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', hint: 'Ctrl+8', icon: Settings, action: () => onNavigate('settings') },
       { id: 'act-daily', label: 'Open Today’s Daily Note', group: 'Notes', hint: 'Ctrl+Shift+D', icon: CalendarDays, action: onOpenDailyNote },
       { id: 'act-vault-search', label: 'Full-Text Vault Search', group: 'Notes', hint: 'Ctrl+Shift+F', icon: Search, action: onOpenVaultSearch },
+      { id: 'act-evening-review', label: 'Evening Review (Rollover & Check-In)', group: 'Daily', icon: MoonStar, action: onOpenEveningReview },
       { id: 'act-new-note', label: 'New Markdown Note', group: 'Notes', hint: 'Ctrl+Shift+N', icon: FileText, action: onNewNote },
       { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
       { id: 'act-toggle-stickies', label: 'Show / Hide All Stickies', group: 'Desktop', hint: 'Ctrl+Alt+H', icon: EyeOff, action: onToggleAllStickies },
@@ -164,6 +168,7 @@ export function CommandPalette({
     onNewNote,
     onOpenDailyNote,
     onOpenVaultSearch,
+    onOpenEveningReview,
     onNewSticky,
     onToggleAllStickies,
     onToggleWidget,

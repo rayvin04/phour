@@ -1,33 +1,65 @@
-import { Check, Play, Plus, Save, Search, Trash2, X } from 'lucide-react'
+import {
+  Calendar,
+  Check,
+  FileText,
+  MoonStar,
+  Play,
+  Plus,
+  Repeat,
+  Save,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
+import { TaskCalendarView } from '@/components/TaskCalendarView'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { phourApi } from '@/lib/phour-bridge'
+import { parseNaturalTask } from '@/lib/quick-capture'
 import { todayIso } from '@/lib/theme'
-import type { CreateTaskInput, Profile, Subtask, Task, TaskPriority, UpdateTaskInput } from '@/types/phour'
+import type {
+  CreateTaskInput,
+  FocusSession,
+  NoteItem,
+  Profile,
+  Subtask,
+  Task,
+  TaskPriority,
+  TaskRecurrence,
+  UpdateTaskInput,
+} from '@/types/phour'
 
 interface TasksViewProps {
   profile: Profile | undefined
   customCoverUrl: string | null
   tasks: Task[]
+  notes: NoteItem[]
+  sessions: FocusSession[]
   onCreateTask: (input: CreateTaskInput) => void
   onToggleTask: (task: Task) => void
   onUpdateTask: (input: UpdateTaskInput) => Promise<void>
   onDeleteTask: (id: string) => void
   onFocusTask?: (taskId: string) => void
+  onOpenNote?: (noteId: string) => void
+  onOpenEveningReview?: () => void
 }
 
 export function TasksView({
   profile,
   customCoverUrl,
   tasks,
+  notes,
+  sessions,
   onCreateTask,
   onToggleTask,
   onUpdateTask,
   onDeleteTask,
   onFocusTask,
+  onOpenNote,
+  onOpenEveningReview,
 }: TasksViewProps) {
-  const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
+  const [viewMode, setViewMode] = useState<'board' | 'list' | 'calendar'>('board')
   const [tab, setTab] = useState<'all' | 'today' | 'open' | 'completed'>('all')
   const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority>('all')
   const [sortBy, setSortBy] = useState<'attention' | 'due' | 'newest'>('attention')
@@ -38,6 +70,8 @@ export function TasksView({
   const [editPriority, setEditPriority] = useState<TaskPriority>('medium')
   const [editDueDate, setEditDueDate] = useState('')
   const [editDueTime, setEditDueTime] = useState('')
+  const [editRecurrence, setEditRecurrence] = useState<TaskRecurrence | ''>('')
+  const [editLinkedNoteId, setEditLinkedNoteId] = useState('')
   const [editNotes, setEditNotes] = useState('')
   const [savingDetail, setSavingDetail] = useState(false)
   const [subtasks, setSubtasks] = useState<Subtask[]>([])
@@ -59,6 +93,12 @@ export function TasksView({
   const [title, setTitle] = useState('')
   const [priority, setPriority] = useState<TaskPriority>('medium')
   const [dueDate, setDueDate] = useState(todayIso())
+  const [recurrence, setRecurrence] = useState<TaskRecurrence | ''>('')
+
+  const parsedQuick = useMemo(() => parseNaturalTask(title), [title])
+  const hasNaturalTokens =
+    Boolean(parsedQuick.dueDate || parsedQuick.dueTime || parsedQuick.recurrence) ||
+    /(!high|!h|!!|!medium|!med|!m|!low|!l)/i.test(title)
 
   const today = todayIso()
   const active = useMemo(() => tasks.filter((t) => !t.archived), [tasks])
@@ -114,12 +154,17 @@ export function TasksView({
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim()) return
+    const parsed = parseNaturalTask(title)
+    const explicitPrio = /(!high|!h|!!|!medium|!med|!m|!low|!l)/i.test(title)
     onCreateTask({
-      title: title.trim(),
-      priority,
-      dueDate: dueDate || undefined,
+      title: parsed.title || title.trim(),
+      priority: explicitPrio ? parsed.priority : priority,
+      dueDate: parsed.dueDate ?? (dueDate || undefined),
+      dueTime: parsed.dueTime ?? undefined,
+      recurrence: parsed.recurrence ?? (recurrence || undefined),
     })
     setTitle('')
+    setRecurrence('')
   }
 
   const openEditor = (task: Task) => {
@@ -129,6 +174,8 @@ export function TasksView({
     setEditPriority(task.priority)
     setEditDueDate(task.dueDate ?? '')
     setEditDueTime(task.dueTime ?? '')
+    setEditRecurrence(task.recurrence ?? '')
+    setEditLinkedNoteId(task.linkedNoteId ?? '')
     setEditNotes(task.notes ?? '')
   }
 
@@ -144,6 +191,8 @@ export function TasksView({
         priority: editPriority,
         dueDate: editDueDate,
         dueTime: editDueTime,
+        recurrence: editRecurrence,
+        linkedNoteId: editLinkedNoteId,
         notes: editNotes,
       })
       setSelectedTaskId(null)
@@ -197,9 +246,47 @@ export function TasksView({
               {task.dueTime ? ` · ${task.dueTime}` : ''}
             </span>
           )}
+          {task.recurrence && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+                color: 'var(--accent)',
+                textTransform: 'capitalize',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Repeat size={10} />
+              {task.recurrence}
+            </span>
+          )}
           {task.description && <span>· {task.description}</span>}
         </div>
       </button>
+      {task.linkedNoteId && (
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={() => {
+            if (task.linkedNoteId) onOpenNote?.(task.linkedNoteId)
+          }}
+          style={{
+            height: 24,
+            padding: '0 8px',
+            fontSize: 11,
+            color: 'var(--cyan)',
+            flexShrink: 0,
+            maxWidth: 150,
+          }}
+          title="Open linked vault note"
+        >
+          <FileText size={11} style={{ flexShrink: 0 }} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {notes.find((n) => n.id === task.linkedNoteId)?.title ?? 'Note'}
+          </span>
+        </button>
+      )}
       <span className={`pill pill-${task.priority}`}>{task.priority}</span>
       <button
         type="button"
@@ -222,24 +309,46 @@ export function TasksView({
         profile={profile}
         customCoverUrl={customCoverUrl}
         title="Tasks"
-        subtitle="Instant local SQLite storage · zero latency"
+        subtitle="Natural-language capture, recurring schedules & calendar time-blocking"
         actions={
-          <div className="segmented">
-            <button
-              type="button"
-              className={viewMode === 'board' ? 'active' : ''}
-              onClick={() => setViewMode('board')}
-            >
-              Board
-            </button>
-            <button
-              type="button"
-              className={viewMode === 'list' ? 'active' : ''}
-              onClick={() => setViewMode('list')}
-            >
-              List
-            </button>
-          </div>
+          <>
+            {onOpenEveningReview && (
+              <button
+                type="button"
+                className="btn btn-sm hero-btn"
+                onClick={onOpenEveningReview}
+                title="Calm Evening Review: rollover unfinished tasks, check habits & log reflection"
+              >
+                <MoonStar size={13} />
+                <span>Evening Review</span>
+              </button>
+            )}
+            <div className="segmented">
+              <button
+                type="button"
+                className={viewMode === 'board' ? 'active' : ''}
+                onClick={() => setViewMode('board')}
+              >
+                Board
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'list' ? 'active' : ''}
+                onClick={() => setViewMode('list')}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'calendar' ? 'active' : ''}
+                onClick={() => setViewMode('calendar')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <Calendar size={12} />
+                <span>Calendar</span>
+              </button>
+            </div>
+          </>
         }
       />
 
@@ -275,42 +384,90 @@ export function TasksView({
         </div>
       </div>
 
-      {/* Quick Create Bar */}
+      {/* Natural-Language Quick Create Bar */}
       <form
         onSubmit={handleAdd}
         className="card"
         style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr) 120px 145px auto',
+          display: 'flex',
+          flexDirection: 'column',
           gap: 8,
           padding: 12,
         }}
       >
-        <input
-          className="input"
-          placeholder="Add a task..."
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <select
-          className="select"
-          value={priority}
-          onChange={(e) => setPriority(e.target.value as TaskPriority)}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr) 108px 136px 118px auto',
+            gap: 8,
+          }}
         >
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-        </select>
-        <input
-          type="date"
-          className="input"
-          value={dueDate}
-          onChange={(e) => setDueDate(e.target.value)}
-        />
-        <button type="submit" className="btn btn-primary">
-          <Plus size={14} />
-          <span>Add</span>
-        </button>
+          <input
+            className="input"
+            placeholder="Add a task (try: Pay rent tomorrow 3pm !high every month)..."
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <select
+            className="select"
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as TaskPriority)}
+            aria-label="Task priority"
+          >
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+          <input
+            type="date"
+            className="input"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            aria-label="Task due date"
+          />
+          <select
+            className="select"
+            value={recurrence}
+            onChange={(e) => setRecurrence(e.target.value as TaskRecurrence | '')}
+            aria-label="Task recurrence"
+          >
+            <option value="">No repeat</option>
+            <option value="daily">Daily</option>
+            <option value="weekdays">Weekdays</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+          <button type="submit" className="btn btn-primary">
+            <Plus size={14} />
+            <span>Add</span>
+          </button>
+        </div>
+
+        {hasNaturalTokens && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
+            <span style={{ color: 'var(--text-muted)' }}>Detected:</span>
+            <strong style={{ color: 'var(--text-primary)' }}>{parsedQuick.title || 'Untitled'}</strong>
+            {/(!high|!h|!!|!medium|!med|!m|!low|!l)/i.test(title) && (
+              <span className={`pill pill-${parsedQuick.priority}`}>{parsedQuick.priority}</span>
+            )}
+            {parsedQuick.dueLabel && (
+              <span className="pill" style={{ color: 'var(--cyan)' }}>
+                {parsedQuick.dueLabel}
+              </span>
+            )}
+            {parsedQuick.dueTime && (
+              <span className="pill" style={{ color: 'var(--accent)' }}>
+                {parsedQuick.dueTime}
+              </span>
+            )}
+            {parsedQuick.recurrence && (
+              <span className="pill" style={{ color: 'var(--emerald)', textTransform: 'capitalize' }}>
+                <Repeat size={10} />
+                {parsedQuick.recurrence}
+              </span>
+            )}
+          </div>
+        )}
       </form>
 
       {/* Filter & Search Row */}
@@ -375,8 +532,16 @@ export function TasksView({
         </div>
       </div>
 
-      {/* Board or List */}
-      {viewMode === 'board' ? (
+      {/* Board, List, or Calendar Time-Blocking */}
+      {viewMode === 'calendar' ? (
+        <TaskCalendarView
+          tasks={tasks}
+          sessions={sessions}
+          onToggleTask={onToggleTask}
+          onSelectTask={openEditor}
+          onScheduleTask={onUpdateTask}
+        />
+      ) : viewMode === 'board' ? (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start' }}>
           <div className="card stack" style={{ gap: 8 }}>
             <div className="card-header" style={{ marginBottom: 4 }}>
@@ -510,6 +675,52 @@ export function TasksView({
                 value={editDueTime}
                 onChange={(e) => setEditDueTime(e.target.value)}
               />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <select
+                className="select"
+                value={editRecurrence}
+                onChange={(e) => setEditRecurrence(e.target.value as TaskRecurrence | '')}
+                aria-label="Repeat schedule"
+              >
+                <option value="">Repeat: None</option>
+                <option value="daily">Repeat: Daily</option>
+                <option value="weekdays">Repeat: Weekdays (Mon–Fri)</option>
+                <option value="weekly">Repeat: Weekly</option>
+                <option value="monthly">Repeat: Monthly</option>
+              </select>
+
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select
+                  className="select"
+                  value={editLinkedNoteId}
+                  onChange={(e) => setEditLinkedNoteId(e.target.value)}
+                  aria-label="Linked vault note"
+                >
+                  <option value="">Linked note: None</option>
+                  {notes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      Note: {n.title}
+                    </option>
+                  ))}
+                </select>
+                {editLinkedNoteId && onOpenNote && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => {
+                      const nid = editLinkedNoteId
+                      setSelectedTaskId(null)
+                      onOpenNote(nid)
+                    }}
+                    title="Open linked note"
+                  >
+                    <FileText size={12} />
+                  </button>
+                )}
+              </div>
             </div>
 
             <textarea

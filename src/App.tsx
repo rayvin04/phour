@@ -3,6 +3,7 @@ import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CommandPalette } from '@/components/CommandPalette'
 import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
+import { EveningReviewModal } from '@/components/EveningReviewModal'
 import { ShortcutsModal } from '@/components/ShortcutsModal'
 import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
@@ -185,6 +186,7 @@ function MainDesktopApp({
   const focusCompletedRef = useRef(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [vaultSearchOpen, setVaultSearchOpen] = useState(false)
+  const [eveningReviewOpen, setEveningReviewOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
   const [coverModalProfileId, setCoverModalProfileId] = useState<string | null>(null)
@@ -650,6 +652,7 @@ function MainDesktopApp({
                     onOpenCoverModal={() => {
                       if (activeProfile) setCoverModalProfileId(activeProfile.id)
                     }}
+                    onOpenEveningReview={() => setEveningReviewOpen(true)}
                   />
                 )}
 
@@ -658,6 +661,8 @@ function MainDesktopApp({
                     profile={activeProfile}
                     customCoverUrl={customCoverUrl}
                     tasks={tasks}
+                    notes={notes}
+                    sessions={sessions}
                     onCreateTask={(input) => void handleCreateTask(input)}
                     onToggleTask={(t) => void handleToggleTask(t)}
                     onUpdateTask={async (input) => {
@@ -669,6 +674,12 @@ function MainDesktopApp({
                       setFocusLinkedTaskId(taskId)
                       setSection('focus')
                     }}
+                    onOpenNote={(noteId) => {
+                      setActiveExternal(null)
+                      setSelectedNoteId(noteId)
+                      setSection('notes')
+                    }}
+                    onOpenEveningReview={() => setEveningReviewOpen(true)}
                   />
                 )}
 
@@ -823,6 +834,7 @@ function MainDesktopApp({
           }}
           onOpenDailyNote={() => void handleOpenDailyNote()}
           onOpenVaultSearch={() => setVaultSearchOpen(true)}
+          onOpenEveningReview={() => setEveningReviewOpen(true)}
           onNewSticky={() => void handleNewSticky()}
           onToggleAllStickies={() => void phourApi.toggleAllStickies()}
           onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
@@ -840,6 +852,23 @@ function MainDesktopApp({
             setActiveExternal(null)
             setSelectedNoteId(noteId)
             setSection('notes')
+          }}
+        />
+
+        <EveningReviewModal
+          open={eveningReviewOpen}
+          tasks={tasks}
+          habits={habits}
+          onClose={() => setEveningReviewOpen(false)}
+          onToggleTask={(t) => void handleToggleTask(t)}
+          onUpdateTask={async (input) => {
+            await phourApi.updateTask(input)
+            setTasks(await phourApi.listTasks())
+          }}
+          onToggleHabitToday={(h) => void handleToggleHabitDate(h.id, todayIso())}
+          onSavedReview={(msg) => {
+            showToast(msg)
+            void phourApi.listNotes().then(setNotes)
           }}
         />
 

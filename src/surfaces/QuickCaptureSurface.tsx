@@ -282,6 +282,7 @@ export function QuickCaptureSurface() {
         priority: intent.priority,
         dueDate: intent.dueDate ?? undefined,
         dueTime: intent.dueTime ?? undefined,
+        recurrence: intent.recurrence ?? undefined,
       })
       await refreshData()
       flashAndHide(`Task added: ${intent.title}`)

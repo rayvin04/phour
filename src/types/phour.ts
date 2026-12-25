@@ -24,6 +24,7 @@ export interface AppSettings {
 }
 
 export type TaskPriority = 'low' | 'medium' | 'high'
+export type TaskRecurrence = 'daily' | 'weekdays' | 'weekly' | 'monthly'
 
 export interface Task {
   id: string
@@ -39,6 +40,8 @@ export interface Task {
   estimatedDuration?: number | null
   completedAt?: string | null
   notes?: string | null
+  recurrence?: TaskRecurrence | null
+  linkedNoteId?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -52,6 +55,8 @@ export interface CreateTaskInput {
   tagIds?: string[]
   estimatedDuration?: number
   notes?: string
+  recurrence?: TaskRecurrence | ''
+  linkedNoteId?: string
 }
 
 export interface UpdateTaskInput {
@@ -66,6 +71,8 @@ export interface UpdateTaskInput {
   tagIds?: string[]
   estimatedDuration?: number
   notes?: string
+  recurrence?: TaskRecurrence | ''
+  linkedNoteId?: string
 }
 
 export interface Habit {

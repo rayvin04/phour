@@ -1,5 +1,5 @@
 import { toLocalIsoDate } from '@/lib/note-templates'
-import type { TaskPriority } from '@/types/phour'
+import type { TaskPriority, TaskRecurrence } from '@/types/phour'
 
 export type CaptureIntent =
   | {
@@ -9,6 +9,7 @@ export type CaptureIntent =
       dueDate: string | null
       dueTime: string | null
       dueLabel: string | null
+      recurrence: TaskRecurrence | null
     }
   | {
       kind: 'daily-note'
@@ -94,6 +95,21 @@ export function parseNaturalTask(raw: string, now = new Date()) {
   let dueDate: string | null = null
   let dueLabel: string | null = null
   let dueTime: string | null = null
+  let recurrence: TaskRecurrence | null = null
+
+  // 0. Explicit multi-word recurrence markers first ("every day", "every weekday", "every week", "every month")
+  //    so phrases like "Ship weekly report ... every week" never strip "weekly" from the task title.
+  working = working.replace(
+    /(?:^|\s)(every\s+weekdays?|every\s+day|every\s+week|every\s+month)(?=\s|$)/i,
+    (_, token: string) => {
+      const k = token.toLowerCase().replace(/\s+/g, ' ')
+      if (k === 'every day') recurrence = 'daily'
+      else if (k === 'every weekday' || k === 'every weekdays') recurrence = 'weekdays'
+      else if (k === 'every week') recurrence = 'weekly'
+      else if (k === 'every month') recurrence = 'monthly'
+      return ' '
+    },
+  )
 
   // 1. Priority markers (!high, !h, !!, !med, !low, !l)
   working = working.replace(/(?:^|\s)(!high|!h|!!|!medium|!med|!m|!low|!l)(?=\s|$)/gi, (_, token: string) => {
@@ -173,8 +189,22 @@ export function parseNaturalTask(raw: string, now = new Date()) {
     },
   )
 
+  // 7. Trailing standalone recurrence keyword (e.g. "Submit report monthly" or "Stretch daily")
+  //    matched only after date/time/priority tokens are stripped, so mid-title adjectives like
+  //    "Ship weekly report" are never stripped unintentionally.
+  if (!recurrence) {
+    working = working.replace(/\s+(daily|weekdays|weekly|monthly)\s*$/i, (_, token: string) => {
+      const k = token.toLowerCase()
+      if (k === 'daily') recurrence = 'daily'
+      else if (k === 'weekdays') recurrence = 'weekdays'
+      else if (k === 'weekly') recurrence = 'weekly'
+      else if (k === 'monthly') recurrence = 'monthly'
+      return ''
+    })
+  }
+
   const title = working.replace(/\s+/g, ' ').trim()
-  return { title, priority, dueDate, dueTime, dueLabel }
+  return { title, priority, dueDate, dueTime, dueLabel, recurrence }
 }
 
 /**
