@@ -1,4 +1,4 @@
-import { ArrowRight, BarChart3, Check, CheckCircle2, Flame, MoonStar, Palette, Play, Plus, Timer } from 'lucide-react'
+import { ArrowRight, BarChart3, CalendarRange, Check, CheckCircle2, Flame, MoonStar, Palette, Play, Plus, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { CalmAnalyticsCard } from '@/components/CalmAnalyticsCard'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
@@ -21,6 +21,7 @@ interface HomeViewProps {
   onLaunchFocus: (minutes: number) => void
   onOpenCoverModal: () => void
   onOpenEveningReview?: () => void
+  onOpenWeeklyReview?: () => void
 }
 
 export function HomeView({
@@ -39,6 +40,7 @@ export function HomeView({
   onLaunchFocus,
   onOpenCoverModal,
   onOpenEveningReview,
+  onOpenWeeklyReview,
 }: HomeViewProps) {
   const [quickTitle, setQuickTitle] = useState('')
   const [focusPreset, setFocusPreset] = useState(25)
@@ -111,6 +113,17 @@ export function HomeView({
               >
                 <MoonStar size={13} />
                 <span>Review</span>
+              </button>
+            )}
+            {onOpenWeeklyReview && (
+              <button
+                type="button"
+                className="btn btn-sm hero-btn"
+                onClick={onOpenWeeklyReview}
+                title="Weekly Review: 7-day summary & Markdown vault note"
+              >
+                <CalendarRange size={13} />
+                <span>Weekly</span>
               </button>
             )}
             <button

@@ -10,6 +10,7 @@ import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
 import { VaultSearchModal } from '@/components/VaultSearchModal'
+import { WeeklyReviewModal } from '@/components/WeeklyReviewModal'
 import {
   findDueTaskReminders,
   requestDesktopNotificationPermission,
@@ -218,6 +219,7 @@ function MainDesktopApp({
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [vaultSearchOpen, setVaultSearchOpen] = useState(false)
   const [eveningReviewOpen, setEveningReviewOpen] = useState(false)
+  const [weeklyReviewOpen, setWeeklyReviewOpen] = useState(false)
   const [aiCopilotOpen, setAiCopilotOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
@@ -789,6 +791,7 @@ function MainDesktopApp({
                       if (activeProfile) setCoverModalProfileId(activeProfile.id)
                     }}
                     onOpenEveningReview={() => setEveningReviewOpen(true)}
+                    onOpenWeeklyReview={() => setWeeklyReviewOpen(true)}
                   />
                 )}
 
@@ -816,6 +819,7 @@ function MainDesktopApp({
                       setSection('notes')
                     }}
                     onOpenEveningReview={() => setEveningReviewOpen(true)}
+                    onOpenWeeklyReview={() => setWeeklyReviewOpen(true)}
                   />
                 )}
 
@@ -1019,6 +1023,7 @@ function MainDesktopApp({
           onOpenDailyNote={() => void handleOpenDailyNote()}
           onOpenVaultSearch={() => setVaultSearchOpen(true)}
           onOpenEveningReview={() => setEveningReviewOpen(true)}
+          onOpenWeeklyReview={() => setWeeklyReviewOpen(true)}
           onOpenAiCopilot={() => setAiCopilotOpen(true)}
           onNewSticky={() => void handleNewSticky()}
           onToggleAllStickies={() => void phourApi.toggleAllStickies()}
@@ -1051,6 +1056,19 @@ function MainDesktopApp({
             setTasks(await phourApi.listTasks())
           }}
           onToggleHabitToday={(h) => void handleToggleHabitDate(h.id, todayIso())}
+          onSavedReview={(msg) => {
+            showToast(msg)
+            void phourApi.listNotes().then(setNotes)
+          }}
+        />
+
+        <WeeklyReviewModal
+          open={weeklyReviewOpen}
+          tasks={tasks}
+          habits={habits}
+          sessions={sessions}
+          notes={notes}
+          onClose={() => setWeeklyReviewOpen(false)}
           onSavedReview={(msg) => {
             showToast(msg)
             void phourApi.listNotes().then(setNotes)

@@ -1,6 +1,9 @@
 import {
   Calendar,
+  CalendarRange,
   Check,
+  CheckSquare,
+  Clock,
   FileText,
   MoonStar,
   Play,
@@ -13,8 +16,10 @@ import {
 } from 'lucide-react'
 import { m } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
+import { DayTimelineView } from '@/components/DayTimelineView'
 import { TaskCalendarView } from '@/components/TaskCalendarView'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
+import { toLocalIsoDate } from '@/lib/note-templates'
 import { phourApi } from '@/lib/phour-bridge'
 import { parseNaturalTask } from '@/lib/quick-capture'
 import { todayIso } from '@/lib/theme'
@@ -43,6 +48,7 @@ interface TasksViewProps {
   onFocusTask?: (taskId: string) => void
   onOpenNote?: (noteId: string) => void
   onOpenEveningReview?: () => void
+  onOpenWeeklyReview?: () => void
 }
 
 export function TasksView({
@@ -58,9 +64,12 @@ export function TasksView({
   onFocusTask,
   onOpenNote,
   onOpenEveningReview,
+  onOpenWeeklyReview,
 }: TasksViewProps) {
-  const [viewMode, setViewMode] = useState<'board' | 'list' | 'calendar'>('board')
-  const [tab, setTab] = useState<'all' | 'today' | 'open' | 'completed'>('all')
+  const [viewMode, setViewMode] = useState<'board' | 'list' | 'timeline' | 'calendar'>('board')
+  const [tab, setTab] = useState<'all' | 'today' | 'overdue' | 'unscheduled' | 'open' | 'completed'>('all')
+  const [bulkMode, setBulkMode] = useState(false)
+  const [bulkIds, setBulkIds] = useState<string[]>([])
   const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority>('all')
   const [sortBy, setSortBy] = useState<'attention' | 'due' | 'newest'>('attention')
   const [search, setSearch] = useState('')
@@ -121,6 +130,8 @@ export function TasksView({
     const prioWeight: Record<TaskPriority, number> = { high: 3, medium: 2, low: 1 }
     const list = active.filter((t) => {
       if (tab === 'today' && t.dueDate !== today) return false
+      if (tab === 'overdue' && (t.completed || !t.dueDate || t.dueDate >= today)) return false
+      if (tab === 'unscheduled' && (t.completed || Boolean(t.dueDate))) return false
       if (tab === 'open' && t.completed) return false
       if (tab === 'completed' && !t.completed) return false
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false
@@ -201,12 +212,51 @@ export function TasksView({
     }
   }
 
-  const renderTaskRow = (task: Task) => (
+  const toggleBulkId = (id: string) => {
+    setBulkIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const runBulkAction = async (kind: 'complete' | 'tomorrow' | 'high') => {
+    const targets = active.filter((t) => bulkIds.includes(t.id))
+    const tom = new Date()
+    tom.setDate(tom.getDate() + 1)
+    const tomIso = toLocalIsoDate(tom)
+    for (const t of targets) {
+      if (kind === 'complete' && !t.completed) {
+        onToggleTask(t)
+      } else if (kind === 'tomorrow') {
+        await onUpdateTask({ id: t.id, dueDate: tomIso })
+      } else if (kind === 'high') {
+        await onUpdateTask({ id: t.id, priority: 'high' })
+      }
+    }
+    setBulkIds([])
+    setBulkMode(false)
+  }
+
+  const renderTaskRow = (task: Task) => {
+    const isBulkSelected = bulkIds.includes(task.id)
+    return (
     <div
       key={task.id}
       className="row-item"
-      style={selectedTaskId === task.id ? { borderColor: 'var(--accent)' } : undefined}
+      style={
+        isBulkSelected
+          ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)' }
+          : selectedTaskId === task.id
+            ? { borderColor: 'var(--accent)' }
+            : undefined
+      }
     >
+      {bulkMode && (
+        <input
+          type="checkbox"
+          checked={isBulkSelected}
+          onChange={() => toggleBulkId(task.id)}
+          aria-label={`Select ${task.title}`}
+          style={{ width: 15, height: 15, accentColor: 'var(--accent)', cursor: 'pointer', flexShrink: 0 }}
+        />
+      )}
       <button
         type="button"
         className={`check-btn ${task.completed ? 'checked' : ''}`}
@@ -301,7 +351,8 @@ export function TasksView({
         <Trash2 size={13} />
       </button>
     </div>
-  )
+    )
+  }
 
   return (
     <div className="workspace-inner">
@@ -320,7 +371,18 @@ export function TasksView({
                 title="Calm Evening Review: rollover unfinished tasks, check habits & log reflection"
               >
                 <MoonStar size={13} />
-                <span>Evening Review</span>
+                <span>Evening</span>
+              </button>
+            )}
+            {onOpenWeeklyReview && (
+              <button
+                type="button"
+                className="btn btn-sm hero-btn"
+                onClick={onOpenWeeklyReview}
+                title="Weekly Review: 7-day summary & save Markdown review note"
+              >
+                <CalendarRange size={13} />
+                <span>Weekly</span>
               </button>
             )}
             <div className="segmented">
@@ -337,6 +399,15 @@ export function TasksView({
                 onClick={() => setViewMode('list')}
               >
                 List
+              </button>
+              <button
+                type="button"
+                className={viewMode === 'timeline' ? 'active' : ''}
+                onClick={() => setViewMode('timeline')}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <Clock size={12} />
+                <span>Timeline</span>
               </button>
               <button
                 type="button"
@@ -472,18 +543,40 @@ export function TasksView({
 
       {/* Filter & Search Row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <div className="segmented">
-          {(['all', 'today', 'open', 'completed'] as const).map((t) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <div className="segmented">
+            {(['all', 'today', 'overdue', 'unscheduled', 'open', 'completed'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={tab === t ? 'active' : ''}
+                onClick={() => setTab(t)}
+                style={{ textTransform: 'capitalize' }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {(viewMode === 'board' || viewMode === 'list') && (
             <button
-              key={t}
               type="button"
-              className={tab === t ? 'active' : ''}
-              onClick={() => setTab(t)}
-              style={{ textTransform: 'capitalize' }}
+              className="btn btn-sm"
+              onClick={() => {
+                setBulkMode((b) => {
+                  if (b) setBulkIds([])
+                  return !b
+                })
+              }}
+              style={
+                bulkMode
+                  ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)', color: 'var(--text-primary)' }
+                  : undefined
+              }
             >
-              {t}
+              <CheckSquare size={12} />
+              <span>{bulkMode ? `Select (${bulkIds.length})` : 'Bulk'}</span>
             </button>
-          ))}
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -532,8 +625,52 @@ export function TasksView({
         </div>
       </div>
 
-      {/* Board, List, or Calendar Time-Blocking */}
-      {viewMode === 'calendar' ? (
+      {/* Bulk Actions Bar (v2.4.0) */}
+      {bulkMode && bulkIds.length > 0 && (
+        <div
+          className="card"
+          style={{
+            padding: '10px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            borderColor: 'var(--accent)',
+            background: 'var(--accent-soft)',
+          }}
+        >
+          <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+            {bulkIds.length} task{bulkIds.length === 1 ? '' : 's'} selected
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void runBulkAction('complete')}>
+              <Check size={12} />
+              <span>Mark Done</span>
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => void runBulkAction('tomorrow')}>
+              <span>Move to Tomorrow</span>
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => void runBulkAction('high')}>
+              <span>Set High Priority</span>
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setBulkIds([])}>
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Board, List, Hourly Timeline, or Calendar Time-Blocking */}
+      {viewMode === 'timeline' ? (
+        <DayTimelineView
+          tasks={tasks}
+          onToggleTask={onToggleTask}
+          onUpdateTask={onUpdateTask}
+          onOpenTask={openEditor}
+          onFocusTask={onFocusTask}
+        />
+      ) : viewMode === 'calendar' ? (
         <TaskCalendarView
           tasks={tasks}
           sessions={sessions}

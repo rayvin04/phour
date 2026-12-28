@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  CalendarRange,
   CheckSquare,
   Clock,
   EyeOff,
@@ -33,6 +34,7 @@ interface CommandPaletteProps {
   onOpenDailyNote: () => void
   onOpenVaultSearch: () => void
   onOpenEveningReview: () => void
+  onOpenWeeklyReview?: () => void
   onOpenAiCopilot?: () => void
   onNewSticky: () => void
   onToggleAllStickies: () => void
@@ -63,6 +65,7 @@ export function CommandPalette({
   onOpenDailyNote,
   onOpenVaultSearch,
   onOpenEveningReview,
+  onOpenWeeklyReview,
   onOpenAiCopilot,
   onNewSticky,
   onToggleAllStickies,
@@ -103,6 +106,9 @@ export function CommandPalette({
       { id: 'act-daily', label: 'Open Today’s Daily Note', group: 'Notes', hint: 'Ctrl+Shift+D', icon: CalendarDays, action: onOpenDailyNote },
       { id: 'act-vault-search', label: 'Full-Text Vault Search', group: 'Notes', hint: 'Ctrl+Shift+F', icon: Search, action: onOpenVaultSearch },
       { id: 'act-evening-review', label: 'Evening Review (Rollover & Check-In)', group: 'Daily', icon: MoonStar, action: onOpenEveningReview },
+      ...(onOpenWeeklyReview
+        ? [{ id: 'act-weekly-review', label: 'Weekly Review (7-Day Summary & Vault Note)', group: 'Daily', icon: CalendarRange, action: onOpenWeeklyReview }]
+        : []),
       { id: 'act-new-note', label: 'New Markdown Note', group: 'Notes', hint: 'Ctrl+Shift+N', icon: FileText, action: onNewNote },
       { id: 'act-sticky', label: 'New Floating Sticky Note', group: 'Desktop', hint: 'Ctrl+Alt+N', icon: StickyNote, action: onNewSticky },
       { id: 'act-toggle-stickies', label: 'Show / Hide All Stickies', group: 'Desktop', hint: 'Ctrl+Alt+H', icon: EyeOff, action: onToggleAllStickies },

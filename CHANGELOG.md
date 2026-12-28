@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.4.0] — Visual Hourly Day Timeline, Bulk Task Actions & Weekly Review Ritual
+- **Visual Hourly Day Timeline (`Tasks → Timeline`):** Drag unscheduled tasks onto any 06:00–23:00 hourly slot (or pick a quick-assign time), see a live current-time line on Today, and launch a linked Focus sprint directly from any time block.
+- **Bulk Task Actions & Smart Filter Tabs (`Tasks`):** Added `Overdue` and `Unscheduled` filter tabs plus a **Bulk** selection mode to batch-complete, move to tomorrow, or set High Priority across multiple tasks in one click.
+- **Weekly Review Ritual (`Home`, `Tasks`, & `Ctrl+K → Weekly Review`):** Summarizes the last 7 days (completed tasks, focus minutes, habit check-ins, notes updated), captures wins/friction/next-week priorities, and saves a clean `Weekly Review — YYYY-Www.md` note into your vault’s `Reviews/` folder.
+
 ## [2.3.0] — Power Notes 3.0: Multi-Note Tabs, Callout & Date Slash Commands, and Source Image Paste
 - **Multi-Note Tabs (`NotesView.tsx`):** Keep up to 12 open vault notes in a persistent tab strip above the editor with file-type indicators, middle-click or `×` close (auto-flushing saves), and a `+` quick-new-note button.
 - **Expanded `/` Slash Commands (`RichNoteEditor.tsx`):** Added **Callout — Note (`[!NOTE]`)**, **Callout — Tip (`[!TIP]`)**, **Callout — Warning (`[!WARNING]`)**, and **Today’s Date (`YYYY-MM-DD`)** blocks directly to the `/` slash command menu.
