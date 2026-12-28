@@ -424,6 +424,15 @@ pub struct TrashedNote {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VaultImportSummary {
+    pub imported_notes: usize,
+    pub imported_assets: usize,
+    pub skipped_files: usize,
+    pub target_folder: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncConflict {
     pub entity_type: String,
     pub local_id: String,

@@ -14,6 +14,7 @@ import {
   Repeat,
   Search,
   Settings,
+  Sparkles,
   StickyNote,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -32,6 +33,7 @@ interface CommandPaletteProps {
   onOpenDailyNote: () => void
   onOpenVaultSearch: () => void
   onOpenEveningReview: () => void
+  onOpenAiCopilot?: () => void
   onNewSticky: () => void
   onToggleAllStickies: () => void
   onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
@@ -61,6 +63,7 @@ export function CommandPalette({
   onOpenDailyNote,
   onOpenVaultSearch,
   onOpenEveningReview,
+  onOpenAiCopilot,
   onNewSticky,
   onToggleAllStickies,
   onToggleWidget,
@@ -107,6 +110,9 @@ export function CommandPalette({
       { id: 'act-habits', label: 'Toggle Habits Widget', group: 'Desktop', icon: Repeat, action: () => onToggleWidget('habits') },
       { id: 'act-focus-widget', label: 'Toggle Focus Mini-Timer Widget', group: 'Desktop', icon: Clock, action: () => onToggleWidget('focus') },
       { id: 'act-cover', label: 'Customize Workspace Cover', group: 'Workspace', icon: Palette, action: onOpenCoverModal },
+      ...(onOpenAiCopilot
+        ? [{ id: 'act-ai-copilot', label: 'Local AI Copilot (Summarize / Tasks / Ask Vault)', group: 'Workspace', icon: Sparkles, action: onOpenAiCopilot }]
+        : []),
       { id: 'act-shortcuts', label: 'Keyboard Shortcuts', group: 'Workspace', hint: '?', icon: Keyboard, action: onOpenShortcuts },
     ].filter((item) => matches(item.label, item.group, item.hint))
 

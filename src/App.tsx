@@ -1,6 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AiCopilotModal } from '@/components/AiCopilotModal'
 import { CommandPalette } from '@/components/CommandPalette'
 import { CreateWorkspaceModal } from '@/components/CreateWorkspaceModal'
 import { EveningReviewModal } from '@/components/EveningReviewModal'
@@ -215,6 +216,7 @@ function MainDesktopApp({
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [vaultSearchOpen, setVaultSearchOpen] = useState(false)
   const [eveningReviewOpen, setEveningReviewOpen] = useState(false)
+  const [aiCopilotOpen, setAiCopilotOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [createWsOpen, setCreateWsOpen] = useState(false)
   const [coverModalProfileId, setCoverModalProfileId] = useState<string | null>(null)
@@ -931,6 +933,8 @@ function MainDesktopApp({
                       onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
                       onNewSticky={() => void handleNewSticky()}
                       onOpenCoverForProfile={(p) => setCoverModalProfileId(p.id)}
+                      onNotesImported={() => void phourApi.listNotes().then(setNotes)}
+                      onOpenAiCopilot={() => setAiCopilotOpen(true)}
                     />
                   )}
                 </Suspense>
@@ -961,6 +965,7 @@ function MainDesktopApp({
           onOpenDailyNote={() => void handleOpenDailyNote()}
           onOpenVaultSearch={() => setVaultSearchOpen(true)}
           onOpenEveningReview={() => setEveningReviewOpen(true)}
+          onOpenAiCopilot={() => setAiCopilotOpen(true)}
           onNewSticky={() => void handleNewSticky()}
           onToggleAllStickies={() => void phourApi.toggleAllStickies()}
           onToggleWidget={(kind) => void phourApi.toggleWidget(kind)}
@@ -996,6 +1001,21 @@ function MainDesktopApp({
             showToast(msg)
             void phourApi.listNotes().then(setNotes)
           }}
+        />
+
+        <AiCopilotModal
+          open={aiCopilotOpen}
+          notes={notes}
+          activeNote={notes.find((n) => n.id === selectedNoteId) ?? notes[0] ?? null}
+          onClose={() => setAiCopilotOpen(false)}
+          onCreateTasks={async (inputs) => {
+            for (const inp of inputs) {
+              await phourApi.createTask(inp)
+            }
+            setTasks(await phourApi.listTasks())
+          }}
+          onOpenSettings={() => setSection('settings')}
+          onToast={showToast}
         />
 
         <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />

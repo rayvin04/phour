@@ -1,9 +1,7 @@
 name: Release Phour (Windows, macOS & Android)
 
+# Manual dispatch only — automatic tag/push triggers disabled so local builds don't trigger CI failure emails.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:

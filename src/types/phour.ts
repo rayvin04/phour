@@ -250,6 +250,26 @@ export interface TrashedNote {
   modifiedAt?: string | null
 }
 
+export interface VaultImportSummary {
+  importedNotes: number
+  importedAssets: number
+  skippedFiles: number
+  targetFolder: string
+}
+
+export type AiProvider = 'ollama' | 'openai'
+
+export interface AiCopilotConfig {
+  provider: AiProvider
+  endpoint: string
+  model: string
+}
+
+export interface AiCopilotResponse {
+  content: string
+  model: string
+}
+
 export type CanvasCardKind = 'card' | 'image' | 'note' | 'frame'
 export type CanvasEdgeSide = 'top' | 'right' | 'bottom' | 'left'
 

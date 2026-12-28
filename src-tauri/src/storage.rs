@@ -3,7 +3,7 @@ use crate::models::{
     CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, FocusSession,
     Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState, StickyWindowState, Subtask,
     SyncLink, Task, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
-    UpdateTaskInput,
+    UpdateTaskInput, VaultImportSummary,
 };
 use chrono::{Local, NaiveDate, Utc};
 use directories::UserDirs;
@@ -2468,6 +2468,167 @@ pub fn delete_canvas_edge(conn: &Connection, id: &str) -> Result<(), String> {
 // Vault Trash Restore & 1-Click Local ZIP Backup
 // ---------------------------------------------------------------------------
 
+/// Strip Notion's 32-char hex export UUID suffix (e.g. "Roadmap 9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d" -> "Roadmap").
+pub fn clean_imported_note_title(stem: &str) -> String {
+    let trimmed = stem.trim();
+    if trimmed.len() > 33 {
+        let split_idx = trimmed.len() - 32;
+        if trimmed.as_bytes()[split_idx - 1] == b' ' {
+            let tail = &trimmed[split_idx..];
+            if tail.bytes().all(|b| b.is_ascii_hexdigit()) {
+                let prefix = trimmed[..split_idx - 1].trim();
+                if !prefix.is_empty() {
+                    return prefix.to_string();
+                }
+            }
+        }
+    }
+    if trimmed.is_empty() {
+        "Imported note".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Safely import an Obsidian vault or Notion Markdown export folder into the active Phour vault.
+/// Read-only on the source directory: never modifies or deletes any files in `source_dir`.
+pub fn import_markdown_vault(
+    conn: &Connection,
+    vault_path: &Path,
+    source_dir: &Path,
+    target_folder: Option<&str>,
+) -> Result<VaultImportSummary, String> {
+    const MAX_NOTES: usize = 500;
+    const MAX_NOTE_BYTES: u64 = 5 * 1024 * 1024;
+    const SKIP_DIRS: &[&str] = &[".obsidian", ".trash", ".git", ".phour", "node_modules", "target"];
+
+    if !source_dir.is_dir() {
+        return Err("Selected import folder does not exist.".to_string());
+    }
+
+    let root_folder = target_folder
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            source_dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|s| format!("Import/{}", clean_imported_note_title(s)))
+                .unwrap_or_else(|| "Imports".to_string())
+        });
+
+    let mut imported_notes = 0usize;
+    let mut imported_assets = 0usize;
+    let mut skipped_files = 0usize;
+    let mut stack: Vec<(PathBuf, String, usize)> = vec![(source_dir.to_path_buf(), String::new(), 0)];
+
+    while let Some((dir, rel_folder, depth)) = stack.pop() {
+        if imported_notes >= MAX_NOTES {
+            break;
+        }
+        let rd = match fs::read_dir(&dir) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        for item in rd.flatten() {
+            if imported_notes >= MAX_NOTES {
+                break;
+            }
+            let path = item.path();
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let meta = match item.metadata() {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                let lower = name.to_ascii_lowercase();
+                if SKIP_DIRS.iter().any(|s| *s == lower) || depth >= 8 {
+                    continue;
+                }
+                let sub_rel = if rel_folder.is_empty() {
+                    clean_imported_note_title(&name)
+                } else {
+                    format!("{}/{}", rel_folder, clean_imported_note_title(&name))
+                };
+                stack.push((path, sub_rel, depth + 1));
+                continue;
+            }
+
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+
+            if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg") {
+                if save_note_asset_to_vault(vault_path, path.to_str(), None).is_ok() {
+                    imported_assets += 1;
+                }
+                continue;
+            }
+
+            if ext != "md" && ext != "markdown" && ext != "txt" {
+                skipped_files += 1;
+                continue;
+            }
+            if meta.len() > MAX_NOTE_BYTES {
+                skipped_files += 1;
+                continue;
+            }
+
+            let content = match fs::read_to_string(&path) {
+                Ok(c) => c,
+                Err(_) => {
+                    skipped_files += 1;
+                    continue;
+                }
+            };
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Imported note");
+            let title = clean_imported_note_title(stem);
+            let folder = if rel_folder.is_empty() {
+                root_folder.clone()
+            } else {
+                format!("{}/{}", root_folder, rel_folder)
+            };
+            let note_ext = if ext == "txt" { "txt" } else { "md" };
+
+            if create_note(
+                conn,
+                vault_path,
+                CreateNoteInput {
+                    title,
+                    content: Some(content),
+                    extension: Some(note_ext.to_string()),
+                    color: Some("default".to_string()),
+                    folder: Some(folder),
+                    pinned: Some(false),
+                    is_sticky: Some(false),
+                },
+            )
+            .is_ok()
+            {
+                imported_notes += 1;
+            } else {
+                skipped_files += 1;
+            }
+        }
+    }
+
+    Ok(VaultImportSummary {
+        imported_notes,
+        imported_assets,
+        skipped_files,
+        target_folder: root_folder,
+    })
+}
+
 pub fn list_trashed_notes(vault_path: &Path) -> Result<Vec<TrashedNote>, String> {
     let trash_dir = vault_path.join(".phour").join("trash");
     if !trash_dir.exists() {
@@ -3066,5 +3227,41 @@ mod tests {
         assert!(list_canvas_edges(&conn).expect("edges empty").is_empty());
 
         let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn import_markdown_vault_strips_notion_ids_and_preserves_folders() {
+        assert_eq!(
+            clean_imported_note_title("Project Spec 9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d"),
+            "Project Spec"
+        );
+        assert_eq!(clean_imported_note_title("Daily Notes"), "Daily Notes");
+
+        let vault = temp_vault("import-dest");
+        let src = temp_vault("import-src");
+        fs::create_dir_all(src.join("Projects")).expect("projects");
+        fs::create_dir_all(src.join(".obsidian")).expect("obs");
+        fs::write(
+            src.join("Projects/Roadmap 0123456789abcdef0123456789abcdef.md"),
+            "# Q1 Roadmap\n- Ship v1.9",
+        )
+        .expect("write md");
+        fs::write(src.join(".obsidian/app.json"), "{}").expect("obs json");
+
+        let conn = open_profile_db(&vault).expect("open db");
+        let summary = import_markdown_vault(&conn, &vault, &src, Some("Obsidian"))
+            .expect("import vault");
+        assert_eq!(summary.imported_notes, 1);
+
+        let notes = list_notes(&conn, &vault).expect("list notes");
+        let imported = notes.iter().find(|n| n.title == "Roadmap").expect("clean title");
+        assert_eq!(imported.folder, "Obsidian/Projects");
+        assert!(imported.content.contains("Ship v1.9"));
+
+        // Source directory remains untouched
+        assert!(src.join("Projects/Roadmap 0123456789abcdef0123456789abcdef.md").is_file());
+
+        let _ = fs::remove_dir_all(&vault);
+        let _ = fs::remove_dir_all(&src);
     }
 }

@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  FolderDown,
   FolderOpen,
   GitMerge,
   KeyRound,
@@ -15,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   StickyNote,
   Terminal,
   Trash2,
@@ -23,9 +25,11 @@ import {
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
+import { loadAiCopilotConfig, saveAiCopilotConfig } from '@/lib/ai-copilot'
 import { phourApi } from '@/lib/phour-bridge'
 import { ACCENT_PRESETS } from '@/lib/theme'
 import type {
+  AiCopilotConfig,
   AppSettings,
   Profile,
   RemoteWorkspace,
@@ -47,6 +51,8 @@ interface SettingsViewProps {
   onToggleWidget: (kind: 'todo' | 'habits' | 'focus') => void
   onNewSticky: () => void
   onOpenCoverForProfile: (profile: Profile) => void
+  onNotesImported?: () => void
+  onOpenAiCopilot?: () => void
 }
 
 export function SettingsView({
@@ -62,6 +68,8 @@ export function SettingsView({
   onToggleWidget,
   onNewSticky,
   onOpenCoverForProfile,
+  onNotesImported,
+  onOpenAiCopilot,
 }: SettingsViewProps) {
   const [newProfileName, setNewProfileName] = useState('')
   const [renamingId, setRenamingId] = useState<string | null>(null)
@@ -89,6 +97,15 @@ export function SettingsView({
   const [backupPath, setBackupPath] = useState<string | null>(null)
   const [backupMessage, setBackupMessage] = useState<string | null>(null)
   const [busyBackup, setBusyBackup] = useState(false)
+  const [importTargetFolder, setImportTargetFolder] = useState('')
+  const [importMessage, setImportMessage] = useState<string | null>(null)
+  const [busyImport, setBusyImport] = useState(false)
+  const [aiConfig, setAiConfig] = useState<AiCopilotConfig>(() => loadAiCopilotConfig())
+  const [aiApiKeyDraft, setAiApiKeyDraft] = useState('')
+  const [hasAiKey, setHasAiKey] = useState(false)
+  const [ollamaModels, setOllamaModels] = useState<string[]>([])
+  const [aiMessage, setAiMessage] = useState<string | null>(null)
+  const [busyOllama, setBusyOllama] = useState(false)
 
   const refreshTrash = async () => {
     const list = await phourApi.listTrashedNotes().catch(() => [])
@@ -98,6 +115,7 @@ export function SettingsView({
   useEffect(() => {
     void phourApi.getMcpServerInfo().then(setMcpInfo).catch(() => setMcpInfo(null))
     void phourApi.getDiagnosticsInfo().then(setDiagInfo).catch(() => setDiagInfo(null))
+    void phourApi.hasAiApiKey().then(setHasAiKey).catch(() => setHasAiKey(false))
   }, [])
 
   useEffect(() => {
@@ -807,6 +825,227 @@ export function SettingsView({
               </button>
             </div>
           </>
+        )}
+      </section>
+
+      {/* 4b. Obsidian / Notion Vault Importer */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <FolderDown size={15} style={{ color: 'var(--emerald)' }} />
+            <span>Obsidian &amp; Notion Vault Importer</span>
+          </h2>
+          <span className="pill">Read-only on source · cleans Notion UUIDs</span>
+        </div>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          Pick any local Obsidian vault folder or Notion Markdown export folder. Phour copies up to 500 Markdown/text notes and images into your local vault while preserving folder hierarchy — your original files are never modified.
+        </p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            className="input"
+            style={{ flex: 1, minWidth: 200 }}
+            placeholder="Destination folder in Phour (optional, e.g. Obsidian)"
+            value={importTargetFolder}
+            onChange={(e) => setImportTargetFolder(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={busyImport}
+            onClick={async () => {
+              const picked = await phourApi.pickFolderDialog()
+              if (!picked) return
+              setBusyImport(true)
+              setImportMessage(null)
+              try {
+                const res = await phourApi.importMarkdownVault(picked, importTargetFolder.trim() || undefined)
+                setImportMessage(
+                  `Imported ${res.importedNotes} note(s) and ${res.importedAssets} image asset(s) into "${res.targetFolder}" (${res.skippedFiles} skipped).`,
+                )
+                onNotesImported?.()
+              } catch (err) {
+                setImportMessage(err instanceof Error ? err.message : String(err))
+              } finally {
+                setBusyImport(false)
+              }
+            }}
+          >
+            <FolderDown size={13} />
+            <span>{busyImport ? 'Importing...' : 'Choose Vault / Export Folder'}</span>
+          </button>
+        </div>
+        {importMessage && (
+          <div style={{ fontSize: 12, color: 'var(--emerald)' }}>{importMessage}</div>
+        )}
+      </section>
+
+      {/* 4c. Opt-In Local AI Copilot (Ollama / BYOK) */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <Sparkles size={15} style={{ color: 'var(--accent)' }} />
+            <span>Local AI Copilot (Opt-In)</span>
+          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="pill">100% opt-in · zero background calls</span>
+            {onOpenAiCopilot && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={onOpenAiCopilot}>
+                <Sparkles size={12} />
+                <span>Open Copilot</span>
+              </button>
+            )}
+          </div>
+        </div>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          Summarize notes, extract action items into Phour Tasks, or ask questions across your local vault using local <strong>Ollama</strong> (100% offline) or your own OpenAI-compatible API key stored securely in Windows Credential Manager.
+        </p>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <div className="segmented">
+            <button
+              type="button"
+              className={aiConfig.provider === 'ollama' ? 'active' : ''}
+              onClick={() => {
+                const next: AiCopilotConfig = {
+                  provider: 'ollama',
+                  endpoint: 'http://127.0.0.1:11434',
+                  model: aiConfig.provider === 'ollama' ? aiConfig.model : 'llama3.2',
+                }
+                setAiConfig(next)
+                saveAiCopilotConfig(next)
+              }}
+            >
+              Ollama (Offline)
+            </button>
+            <button
+              type="button"
+              className={aiConfig.provider === 'openai' ? 'active' : ''}
+              onClick={() => {
+                const next: AiCopilotConfig = {
+                  provider: 'openai',
+                  endpoint: 'https://api.openai.com/v1',
+                  model: aiConfig.provider === 'openai' ? aiConfig.model : 'gpt-4o-mini',
+                }
+                setAiConfig(next)
+                saveAiCopilotConfig(next)
+              }}
+            >
+              OpenAI-Compatible BYOK
+            </button>
+          </div>
+
+          {aiConfig.provider === 'ollama' && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busyOllama}
+              onClick={async () => {
+                setBusyOllama(true)
+                setAiMessage(null)
+                try {
+                  const list = await phourApi.listOllamaModels(aiConfig.endpoint)
+                  setOllamaModels(list)
+                  if (list.length > 0) {
+                    const next = { ...aiConfig, model: list[0] }
+                    setAiConfig(next)
+                    saveAiCopilotConfig(next)
+                    setAiMessage(`Found ${list.length} local Ollama model(s).`)
+                  } else {
+                    setAiMessage('Ollama responded, but no models are pulled yet (run: ollama pull llama3.2).')
+                  }
+                } catch (err) {
+                  setAiMessage(err instanceof Error ? err.message : String(err))
+                } finally {
+                  setBusyOllama(false)
+                }
+              }}
+            >
+              <RefreshCw size={12} />
+              <span>{busyOllama ? 'Checking...' : 'Detect Ollama Models'}</span>
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <input
+            className="input"
+            placeholder="Endpoint URL"
+            value={aiConfig.endpoint}
+            onChange={(e) => {
+              const next = { ...aiConfig, endpoint: e.target.value }
+              setAiConfig(next)
+              saveAiCopilotConfig(next)
+            }}
+          />
+          {ollamaModels.length > 0 && aiConfig.provider === 'ollama' ? (
+            <select
+              className="select"
+              value={aiConfig.model}
+              onChange={(e) => {
+                const next = { ...aiConfig, model: e.target.value }
+                setAiConfig(next)
+                saveAiCopilotConfig(next)
+              }}
+            >
+              {ollamaModels.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              className="input"
+              placeholder="Model name (e.g. llama3.2 or gpt-4o-mini)"
+              value={aiConfig.model}
+              onChange={(e) => {
+                const next = { ...aiConfig, model: e.target.value }
+                setAiConfig(next)
+                saveAiCopilotConfig(next)
+              }}
+            />
+          )}
+        </div>
+
+        {aiConfig.provider === 'openai' && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="password"
+              className="input"
+              style={{ flex: 1, minWidth: 200 }}
+              placeholder={hasAiKey ? 'API key saved in Windows Credential Manager (paste to replace)' : 'Paste API key (stored in Windows Credential Manager)'}
+              value={aiApiKeyDraft}
+              onChange={(e) => setAiApiKeyDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!aiApiKeyDraft.trim()}
+              onClick={async () => {
+                await phourApi.saveAiApiKey(aiApiKeyDraft.trim())
+                setAiApiKeyDraft('')
+                setHasAiKey(true)
+                setAiMessage('API key saved securely in Windows Credential Manager.')
+              }}
+            >
+              Save Key
+            </button>
+            {hasAiKey && (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                onClick={async () => {
+                  await phourApi.clearAiApiKey()
+                  setHasAiKey(false)
+                  setAiMessage('API key removed from Credential Manager.')
+                }}
+              >
+                Clear Key
+              </button>
+            )}
+          </div>
+        )}
+
+        {aiMessage && (
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{aiMessage}</div>
         )}
       </section>
 

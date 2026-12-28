@@ -1,3 +1,4 @@
+mod ai_copilot;
 mod diagnostics;
 mod docx_reader;
 mod files_explorer;
@@ -13,7 +14,7 @@ use models::{
     DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile,
     ProfilesState, RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task,
     TextPreviewResult, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
-    UpdateTaskInput, ZipEntryItem,
+    UpdateTaskInput, VaultImportSummary, ZipEntryItem,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -310,6 +311,52 @@ fn read_note_asset(state: State<AppState>, relative_path: String) -> Result<Stri
     let vault = active_vault_path(&state)?;
     let path = storage::resolve_note_asset_path(&vault, &relative_path)?;
     files_explorer::read_file_data_url(&path.to_string_lossy())
+}
+
+#[tauri::command]
+async fn import_markdown_vault(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_dir: String,
+    target_folder: Option<String>,
+) -> Result<VaultImportSummary, String> {
+    let vault = active_vault_path(&state)?;
+    let safe_src = files_explorer::ensure_safe_path(&source_dir)?;
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        let conn = storage::open_profile_db(&vault)?;
+        storage::import_markdown_vault(&conn, &vault, &safe_src, target_folder.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Vault import worker failed: {}", e))??;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(summary)
+}
+
+#[tauri::command]
+fn save_ai_api_key(api_key: String) -> Result<(), String> {
+    ai_copilot::save_ai_api_key(&api_key)
+}
+
+#[tauri::command]
+fn has_ai_api_key() -> bool {
+    ai_copilot::has_ai_api_key()
+}
+
+#[tauri::command]
+fn clear_ai_api_key() -> Result<(), String> {
+    ai_copilot::clear_ai_api_key()
+}
+
+#[tauri::command]
+async fn list_ollama_models(endpoint: String) -> Result<Vec<String>, String> {
+    ai_copilot::list_ollama_models(&endpoint).await
+}
+
+#[tauri::command]
+async fn run_ai_copilot(
+    request: ai_copilot::AiCopilotRequest,
+) -> Result<ai_copilot::AiCopilotResponse, String> {
+    ai_copilot::run_copilot(request).await
 }
 
 #[tauri::command]
@@ -1473,6 +1520,12 @@ pub fn run() {
             get_diagnostics_info,
             save_note_asset,
             read_note_asset,
+            import_markdown_vault,
+            save_ai_api_key,
+            has_ai_api_key,
+            clear_ai_api_key,
+            list_ollama_models,
+            run_ai_copilot,
             list_trashed_notes,
             restore_trashed_note,
             export_workspace_backup_zip,

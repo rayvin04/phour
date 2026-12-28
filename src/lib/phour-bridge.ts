@@ -30,7 +30,9 @@ import type {
   TextPreviewResult,
   TrashedNote,
   UpdateTaskInput,
+  VaultImportSummary,
   ZipEntryItem,
+  AiCopilotResponse,
 } from '@/types/phour'
 import { todayIso } from '@/lib/theme'
 
@@ -884,7 +886,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.8.0',
+      appVersion: '1.9.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',
@@ -1133,7 +1135,43 @@ export const phourApi = {
     writePreviewDb(db)
   },
 
-  // Vault Trash Restore & 1-Click Local ZIP Backup
+  // Vault Trash Restore, Importer & 1-Click Local ZIP Backup
+  async importMarkdownVault(
+    sourceDir: string,
+    targetFolder?: string,
+  ): Promise<VaultImportSummary> {
+    if (isTauriRuntime()) {
+      return invoke('import_markdown_vault', {
+        sourceDir,
+        targetFolder: targetFolder ?? null,
+      })
+    }
+    throw new Error('Importing local Obsidian/Notion vaults requires the native desktop app.')
+  },
+  async saveAiApiKey(apiKey: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('save_ai_api_key', { apiKey })
+  },
+  async hasAiApiKey(): Promise<boolean> {
+    if (isTauriRuntime()) return invoke('has_ai_api_key')
+    return false
+  },
+  async clearAiApiKey(): Promise<void> {
+    if (isTauriRuntime()) return invoke('clear_ai_api_key')
+  },
+  async listOllamaModels(endpoint: string): Promise<string[]> {
+    if (isTauriRuntime()) return invoke('list_ollama_models', { endpoint })
+    return []
+  },
+  async runAiCopilot(request: {
+    provider: 'ollama' | 'openai'
+    endpoint: string
+    model: string
+    systemPrompt: string
+    userPrompt: string
+  }): Promise<AiCopilotResponse> {
+    if (isTauriRuntime()) return invoke('run_ai_copilot', { request })
+    throw new Error('Local AI Copilot requires the native desktop app.')
+  },
   async listTrashedNotes(): Promise<TrashedNote[]> {
     if (isTauriRuntime()) return invoke('list_trashed_notes')
     return []

@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.9.0] — Obsidian / Notion Vault Importer & Opt-In Local AI Copilot (Ollama / BYOK)
+- **Obsidian & Notion Vault Importer (`Settings → Obsidian & Notion Vault Importer`):** Pick any local Obsidian vault or Notion Markdown export folder to copy up to 500 notes and image assets into your Phour vault while preserving folder hierarchy and stripping Notion's 32-char hex UUID suffixes — 100% read-only on your source folder.
+- **Opt-In Local AI Copilot (`Settings` & `Ctrl+K → Local AI Copilot`):** Off by default with zero background network calls. Connect to local **Ollama** (`http://127.0.0.1:11434`, with 1-click local model detection) or any **OpenAI-compatible BYOK** endpoint (API key stored securely in Windows Credential Manager) to summarize notes, extract action items directly into Phour Tasks, polish writing, or ask questions grounded in your local vault.
+- **GitHub Actions Manual-Only Trigger:** Switched `.github/workflows/release.yml` to `workflow_dispatch` only so local builds and tag pushes never trigger unwanted CI failure emails.
+
 ## [1.8.0] — Focus Soundscape Mixer, Desktop Notifications & Calm Local Analytics
 - **4-Channel Offline Focus Soundscape Mixer (`Focus → Offline Soundscape Mixer`):** Layer **Soft Rain**, **Brown Noise**, **Forest Breeze** (LFO-modulated pine wind), and **Lo-Fi Drone** (warm ambient Cmaj9 pad + vinyl dust) with independent sliders and 1-click presets (`Silent`, `Rainy Desk`, `Deep Cabin`, `Pine Breeze`) — 100% Web Audio synthesis with zero external audio bloat, persisted across sessions.
 - **Native Desktop Notifications & Scheduled Task Reminders (`Alerts on/off`):** Opt-in Windows desktop notifications when a Focus block finishes or when a task scheduled for today reaches its due time.
