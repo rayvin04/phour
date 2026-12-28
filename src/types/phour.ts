@@ -313,6 +313,12 @@ export interface VaultBackupResult {
   totalBytes: number
 }
 
+export interface CssSnippet {
+  name: string
+  filePath: string
+  content: string
+}
+
 export type NavSection =
   | 'home'
   | 'tasks'

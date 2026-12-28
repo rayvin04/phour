@@ -3,7 +3,7 @@ use crate::models::{
     CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, FocusSession,
     Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState, StickyWindowState, Subtask,
     SyncLink, Task, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
-    UpdateTaskInput, VaultBackupResult, VaultImportSummary,
+    UpdateTaskInput, VaultBackupResult, VaultImportSummary, CssSnippet,
 };
 use chrono::{Local, NaiveDate, Utc};
 use directories::UserDirs;
@@ -3155,6 +3155,72 @@ pub fn restore_vault_backup_zip(
     Ok(profile)
 }
 
+// ---------------------------------------------------------------------------
+// Obsidian-Style Local CSS Snippets (<vault>/snippets/*.css) (v2.5.0)
+// ---------------------------------------------------------------------------
+
+pub fn ensure_snippets_dir(vault_path: &Path) -> Result<PathBuf, String> {
+    let dir = vault_path.join("snippets");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let readme = dir.join("README.txt");
+    if !readme.exists() {
+        let _ = fs::write(
+            &readme,
+            "Drop any .css files in this folder and toggle them on in Phour Settings -> Appearance -> Custom CSS Snippets.\n\
+             Example (custom-font.css):\n\
+             :root { --accent: #f43f5e; }\n",
+        );
+    }
+    Ok(dir)
+}
+
+pub fn list_css_snippets(vault_path: &Path) -> Result<Vec<CssSnippet>, String> {
+    let dir = vault_path.join("snippets");
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut items = Vec::new();
+    let entries = fs::read_dir(&dir).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext != "css" {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if name.starts_with('.') || name.is_empty() {
+            continue;
+        }
+        let meta = match fs::metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.len() > 100 * 1024 {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(&path) {
+            items.push(CssSnippet {
+                name,
+                file_path: path.to_string_lossy().to_string(),
+                content,
+            });
+        }
+    }
+    items.sort_by_key(|a| a.name.to_ascii_lowercase());
+    Ok(items)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3534,6 +3600,21 @@ mod tests {
         assert!(names.iter().any(|n| n.contains("Backup Test Note.md")));
 
         let _ = fs::remove_file(&zip_path);
+        let _ = fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn list_css_snippets_reads_only_css_files_safely() {
+        let vault = temp_vault("snippets");
+        let dir = ensure_snippets_dir(&vault).expect("ensure snippets dir");
+        fs::write(dir.join("calm.css"), ":root { --accent: #10b981; }").expect("write css");
+        fs::write(dir.join("ignore.txt"), "not css").expect("write txt");
+
+        let snippets = list_css_snippets(&vault).expect("list snippets");
+        assert_eq!(snippets.len(), 1);
+        assert_eq!(snippets[0].name, "calm.css");
+        assert!(snippets[0].content.contains("#10b981"));
+
         let _ = fs::remove_dir_all(&vault);
     }
 }

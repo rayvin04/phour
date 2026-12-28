@@ -30,11 +30,13 @@ import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { loadAiCopilotConfig, saveAiCopilotConfig } from '@/lib/ai-copilot'
+import { applyCssSnippets, getEnabledSnippetNames, saveEnabledSnippetNames } from '@/lib/css-snippets'
 import { phourApi } from '@/lib/phour-bridge'
 import { ACCENT_PRESETS } from '@/lib/theme'
 import type {
   AiCopilotConfig,
   AppSettings,
+  CssSnippet,
   LanSyncStatus,
   Profile,
   RemoteWorkspace,
@@ -124,6 +126,14 @@ export function SettingsView({
   const [lanQrDataUrl, setLanQrDataUrl] = useState<string | null>(null)
   const [zipBackupBusy, setZipBackupBusy] = useState(false)
   const [zipBackupMessage, setZipBackupMessage] = useState<string | null>(null)
+  const [cssSnippets, setCssSnippets] = useState<CssSnippet[]>([])
+  const [enabledSnippets, setEnabledSnippets] = useState<string[]>(() => getEnabledSnippetNames())
+
+  const refreshSnippets = async () => {
+    const list = await phourApi.listCssSnippets().catch(() => [])
+    setCssSnippets(list)
+    applyCssSnippets(list)
+  }
 
   useEffect(() => {
     if (!lanStatus.running || !lanStatus.pairingUri) {
@@ -161,6 +171,7 @@ export function SettingsView({
 
   useEffect(() => {
     void refreshTrash()
+    void refreshSnippets()
   }, [activeProfile?.id])
 
   const refreshSync = async () => {
@@ -1324,6 +1335,90 @@ export function SettingsView({
               <span>{preset.label}</span>
             </button>
           ))}
+        </div>
+
+        {/* Obsidian-style Local CSS Snippets (<vault>/snippets/*.css) */}
+        <div
+          style={{
+            marginTop: 6,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Custom CSS Snippets</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Drop <code>.css</code> files in <code>snippets/</code> inside your vault and toggle them live.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void refreshSnippets()}
+                title="Reload snippets folder"
+              >
+                <RefreshCw size={12} />
+                <span>Refresh</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={async () => {
+                  await phourApi.openSnippetsFolder()
+                  await refreshSnippets()
+                }}
+              >
+                <FolderOpen size={12} />
+                <span>Open Folder</span>
+              </button>
+            </div>
+          </div>
+
+          {cssSnippets.length === 0 ? (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              No `.css` snippets found yet in this workspace’s `snippets/` folder.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {cssSnippets.map((snip) => {
+                const isOn = enabledSnippets.includes(snip.name)
+                return (
+                  <label
+                    key={snip.name}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'var(--bg-app)',
+                      border: '1px solid var(--border-subtle)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span className="mono" style={{ fontSize: 12.5 }}>{snip.name}</span>
+                    <input
+                      type="checkbox"
+                      checked={isOn}
+                      onChange={() => {
+                        const next = isOn
+                          ? enabledSnippets.filter((n) => n !== snip.name)
+                          : [...enabledSnippets, snip.name]
+                        setEnabledSnippets(next)
+                        saveEnabledSnippetNames(next)
+                        applyCssSnippets(cssSnippets, next)
+                      }}
+                    />
+                  </label>
+                )
+              })}
+            </div>
+          )}
         </div>
       </section>
 

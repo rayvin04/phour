@@ -12,6 +12,21 @@ export default defineConfig({
     },
   },
   clearScreen: false,
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('@tiptap') || id.includes('prosemirror')) return 'vendor-tiptap'
+          if (id.includes('lowlight') || id.includes('highlight.js')) return 'vendor-highlight'
+          if (id.includes('motion')) return 'vendor-motion'
+          if (id.includes('lucide-react')) return 'vendor-icons'
+          if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react'
+          return undefined
+        },
+      },
+    },
+  },
   server: {
     port: 1420,
     strictPort: true,

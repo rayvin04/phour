@@ -441,6 +441,14 @@ pub struct VaultBackupResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CssSnippet {
+    pub name: String,
+    pub file_path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncConflict {
     pub entity_type: String,
     pub local_id: String,

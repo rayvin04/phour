@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.5.0] — Offline Mobile PWA LAN CSP, Local CSS Snippets & Frontend Code-Splitting
+- **Obsidian-Style Local CSS Snippets (`Settings → Appearance → Custom CSS Snippets`):** Drop `.css` files into `<vault>/snippets/` and toggle them live without rebuilding Phour.
+- **Offline Mobile PWA & Local Wi-Fi CSP (`mobile/`):** Bumped offline Service Worker cache (`phour-mobile-v2-5`), added `mobile-web-app-capable`, and allowed private RFC1918 LAN IPs (`192.168.*`, `10.*`, `172.*`) in Mobile CSP `connect-src` so phones on home Wi-Fi connect seamlessly to Desktop LAN Sync.
+- **Frontend Code-Splitting (`vite.config.ts`):** Split `vendor-tiptap`, `vendor-highlight`, `vendor-motion`, `vendor-icons`, and `vendor-react` chunks for faster cold-start and cleaner production bundles.
+
 ## [2.4.0] — Visual Hourly Day Timeline, Bulk Task Actions & Weekly Review Ritual
 - **Visual Hourly Day Timeline (`Tasks → Timeline`):** Drag unscheduled tasks onto any 06:00–23:00 hourly slot (or pick a quick-assign time), see a live current-time line on Today, and launch a linked Focus sprint directly from any time block.
 - **Bulk Task Actions & Smart Filter Tabs (`Tasks`):** Added `Overdue` and `Unscheduled` filter tabs plus a **Bulk** selection mode to batch-complete, move to tomorrow, or set High Priority across multiple tasks in one click.

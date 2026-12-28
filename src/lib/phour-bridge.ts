@@ -887,7 +887,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '2.4.0',
+      appVersion: '2.5.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',
@@ -1291,6 +1291,14 @@ export const phourApi = {
     }
     const db = readPreviewDb()
     return db.profiles.profiles[0]
+  },
+  async listCssSnippets(): Promise<Array<{ name: string; filePath: string; content: string }>> {
+    if (isTauriRuntime()) return invoke('list_css_snippets')
+    return []
+  },
+  async openSnippetsFolder(): Promise<string> {
+    if (isTauriRuntime()) return invoke('open_snippets_folder')
+    return 'C:\\Users\\You\\Documents\\Phour\\Personal\\snippets'
   },
 
   // Live Cross-Window Event Listener

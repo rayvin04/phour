@@ -11,7 +11,7 @@ mod widgets;
 
 use models::{
     AppSettings, CanvasCard, CanvasEdge, CreateCanvasCardInput, CreateCanvasEdgeInput,
-    CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, DiskUsageReport,
+    CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, CssSnippet, DiskUsageReport,
     DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile,
     ProfilesState, RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task,
     TextPreviewResult, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
@@ -1363,6 +1363,24 @@ async fn restore_vault_backup_zip(
     Ok(profile)
 }
 
+#[tauri::command]
+fn list_css_snippets(state: State<'_, AppState>) -> Result<Vec<CssSnippet>, String> {
+    let vault = active_vault_path(&state)?;
+    storage::list_css_snippets(&vault)
+}
+
+#[tauri::command]
+fn open_snippets_folder(state: State<'_, AppState>) -> Result<String, String> {
+    let vault = active_vault_path(&state)?;
+    let dir = storage::ensure_snippets_dir(&vault)?;
+    let path_str = dir.to_string_lossy().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(&path_str).spawn();
+    }
+    Ok(path_str)
+}
+
 // ---------------------------------------------------------------------------
 // App Entrypoint: Tray, Deep Link, Global Hotkey, Close-to-Tray
 // ---------------------------------------------------------------------------
@@ -1658,7 +1676,9 @@ pub fn run() {
             preview_sync_diff,
             execute_sync,
             export_vault_backup_zip,
-            restore_vault_backup_zip
+            restore_vault_backup_zip,
+            list_css_snippets,
+            open_snippets_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phour");

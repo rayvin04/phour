@@ -23,6 +23,7 @@ import {
   type SoundscapeMix,
   stopAllSoundscapes,
 } from '@/lib/focus-audio'
+import { applyCssSnippets } from '@/lib/css-snippets'
 import { buildDailyNoteDraft } from '@/lib/note-templates'
 import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
@@ -127,6 +128,10 @@ export function App() {
 
   useEffect(() => {
     applyTheme(settings.theme, settings.accentId)
+    void phourApi
+      .listCssSnippets()
+      .then((list) => applyCssSnippets(list))
+      .catch(() => {})
   }, [settings.theme, settings.accentId])
 
   if (surface === 'sticky' && surfaceNoteId) {
