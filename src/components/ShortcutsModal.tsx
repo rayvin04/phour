@@ -40,9 +40,21 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
     title: 'Spatial Canvas',
     items: [
       { keys: 'Double-click', label: 'Drop a new card at cursor' },
+      { keys: 'Shift + Click', label: 'Multi-select cards to move together' },
+      { keys: 'Ctrl + Z / Ctrl + Y', label: 'Undo / Redo card moves and resizes' },
       { keys: 'Ctrl + V', label: 'Paste an image onto the canvas' },
       { keys: 'Drag background', label: 'Pan around the dot-grid canvas' },
-      { keys: 'Ctrl + Scroll', label: 'Zoom in / out (60% – 150%)' },
+      { keys: 'Ctrl + Scroll', label: 'Zoom in / out (45% – 160%)' },
+      { keys: 'Delete', label: 'Delete selected connector arrow' },
+    ],
+  },
+  {
+    title: 'Local Files Explorer',
+    items: [
+      { keys: 'Space', label: 'Open Quick Look instant preview modal' },
+      { keys: '↑ / ↓', label: 'Navigate files and folders with keyboard' },
+      { keys: 'Enter', label: 'Open folder, browse .zip archive, or preview file' },
+      { keys: 'Backspace', label: 'Go up to parent folder' },
     ],
   },
 ]

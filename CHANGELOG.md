@@ -2,6 +2,10 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.1.0] — Full Bidirectional Wi-Fi LAN Sync (Tasks, Habits & Vault Notes) + Updated Shortcuts Guide
+- **Bidirectional Zero-Cloud Wi-Fi Sync for Vault Notes (`lan_sync.rs` + Phour Mobile):** `POST /api/lan-sync/merge` now merges **Markdown Vault Notes** alongside Tasks and Habits (storing new phone notes cleanly into your Desktop vault's `Mobile/` folder and returning Desktop vault notes to Phour Mobile while preserving local pinned states).
+- **Updated Keyboard Shortcuts Reference (`?`):** Added Spatial Canvas Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), `Shift+Click` Multi-Select, and Files Explorer 2.0 Quick Look (`Space`, `↑/↓`, `Enter`, `Backspace`) shortcuts.
+
 ## [2.0.1] — Mobile Zero-Cloud Wi-Fi Sync Client & Desktop UX Polish
 - **Zero-Cloud Local Wi-Fi Sync Client in Phour Mobile (`Settings → Zero-Cloud Wi-Fi Sync`):** Paste the `phour-lan://pair?...` URI from Phour Desktop (or enter your Desktop LAN URL + 6-digit PIN), test `/health`, and merge tasks & habits directly over local Wi-Fi with zero cloud servers.
 - **1-Click AI Copilot in Notes (`Notes → Copilot`):** Summarize, extract tasks, or polish the active note right from the Notes toolbar after flushing pending edits.

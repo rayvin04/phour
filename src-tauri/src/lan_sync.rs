@@ -1,4 +1,4 @@
-use crate::models::{CreateHabitInput, CreateTaskInput};
+use crate::models::{CreateHabitInput, CreateNoteInput, CreateTaskInput};
 use crate::storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -344,7 +344,38 @@ fn handle_connection(
             }
         }
 
-        if (added_tasks > 0 || added_habits > 0) && app.is_some() {
+        let mut added_notes = 0usize;
+        if let Some(arr) = body.get("notes").and_then(|v| v.as_array()) {
+            let existing_notes = storage::list_notes(&conn, vault_path).unwrap_or_default();
+            for item in arr {
+                let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let content = item.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                if title.is_empty() || content.len() > 200_000 {
+                    continue;
+                }
+                let already = existing_notes
+                    .iter()
+                    .any(|n| n.title.eq_ignore_ascii_case(title));
+                if !already {
+                    let _ = storage::create_note(
+                        &conn,
+                        vault_path,
+                        CreateNoteInput {
+                            title: title.to_string(),
+                            content: Some(content.to_string()),
+                            extension: Some("md".to_string()),
+                            color: None,
+                            folder: Some("Mobile".to_string()),
+                            pinned: item.get("pinned").and_then(|v| v.as_bool()),
+                            is_sticky: Some(false),
+                        },
+                    );
+                    added_notes += 1;
+                }
+            }
+        }
+
+        if (added_tasks > 0 || added_habits > 0 || added_notes > 0) && app.is_some() {
             if let Some(handle) = app {
                 crate::widgets::broadcast_data_change(handle, "all");
             }
@@ -352,6 +383,7 @@ fn handle_connection(
 
         let tasks = storage::list_tasks(&conn).unwrap_or_default();
         let habits = storage::list_habits(&conn).unwrap_or_default();
+        let notes = storage::list_notes(&conn, vault_path).unwrap_or_default();
         write_json_response(
             &mut stream,
             "200 OK",
@@ -359,8 +391,10 @@ fn handle_connection(
                 "ok": true,
                 "addedTasks": added_tasks,
                 "addedHabits": added_habits,
+                "addedNotes": added_notes,
                 "tasks": tasks,
                 "habits": habits,
+                "notes": notes,
             }),
         );
         return;
@@ -419,6 +453,31 @@ mod tests {
             s.read_to_string(&mut resp).expect("read");
             assert!(resp.starts_with("HTTP/1.1 200 OK"));
             assert!(resp.contains("\"tasks\""));
+        }
+
+        // 4. POST /api/lan-sync/merge merges tasks, habits, and notes into the vault
+        {
+            let payload = serde_json::to_string(&json!({
+                "tasks": [{ "title": "Mobile LAN Task", "priority": "high" }],
+                "habits": [{ "title": "Evening Walk", "frequency": "daily" }],
+                "notes": [{ "title": "Phone Idea", "content": "# Captured offline", "pinned": true }]
+            }))
+            .unwrap();
+            let mut s = TcpStream::connect(&addr).expect("connect merge");
+            let req = format!(
+                "POST /api/lan-sync/merge HTTP/1.1\r\nHost: localhost\r\nX-Phour-Pin: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                status.pin,
+                payload.len(),
+                payload
+            );
+            s.write_all(req.as_bytes()).expect("write merge");
+            let mut resp = String::new();
+            s.read_to_string(&mut resp).expect("read merge");
+            assert!(resp.starts_with("HTTP/1.1 200 OK"));
+            assert!(resp.contains("\"addedTasks\":1"));
+            assert!(resp.contains("\"addedHabits\":1"));
+            assert!(resp.contains("\"addedNotes\":1"));
+            assert!(resp.contains("Phone Idea"));
         }
 
         let stopped = stop_server();

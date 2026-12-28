@@ -259,11 +259,14 @@ export async function syncWithDesktopLan(
   localWorkspaceId: string,
   localTasks: MobileTask[],
   localHabits: MobileHabit[],
+  localNotes: MobileNote[] = [],
 ): Promise<{
   addedTasks: number
   addedHabits: number
+  addedNotes: number
   tasks: MobileTask[]
   habits: MobileHabit[]
+  notes: MobileNote[]
 }> {
   const clean = baseUrl.trim().replace(/\/$/, '')
   const cleanPin = pin.trim()
@@ -286,6 +289,13 @@ export async function syncWithDesktopLan(
         title: h.title,
         frequency: h.frequency,
       })),
+      notes: localNotes
+        .filter((n) => n.content.length <= 200_000)
+        .map((n) => ({
+          title: n.title,
+          content: n.content,
+          pinned: n.pinned,
+        })),
     }),
   })
   if (res.status === 401) {
@@ -298,6 +308,7 @@ export async function syncWithDesktopLan(
     ok?: boolean
     addedTasks?: number
     addedHabits?: number
+    addedNotes?: number
     tasks?: Array<{
       id?: string
       title: string
@@ -313,6 +324,13 @@ export async function syncWithDesktopLan(
       frequency?: string
       completedDates?: string[]
     }>
+    notes?: Array<{
+      id?: string
+      title?: string
+      content?: string
+      pinned?: boolean
+      updatedAt?: string
+    }>
   }
 
   const now = new Date().toISOString()
@@ -321,6 +339,10 @@ export async function syncWithDesktopLan(
     if (lt.subtasks && lt.subtasks.length > 0) {
       localSubtaskMap.set(lt.title.trim().toLowerCase(), lt.subtasks)
     }
+  }
+  const localPinnedMap = new Map<string, boolean>()
+  for (const ln of localNotes) {
+    if (ln.pinned) localPinnedMap.set(ln.title.trim().toLowerCase(), true)
   }
 
   const mergedTasks: MobileTask[] = (data.tasks ?? [])
@@ -350,10 +372,24 @@ export async function syncWithDesktopLan(
     }
   })
 
+  const mergedNotes: MobileNote[] = (data.notes ?? []).map((n) => {
+    const title = (n.title || 'Untitled note').trim()
+    return {
+      id: n.id || safeId(),
+      workspaceId: localWorkspaceId,
+      title,
+      content: n.content ?? '',
+      pinned: Boolean(n.pinned || localPinnedMap.get(title.toLowerCase())),
+      updatedAt: n.updatedAt ?? now,
+    }
+  })
+
   return {
     addedTasks: data.addedTasks ?? 0,
     addedHabits: data.addedHabits ?? 0,
+    addedNotes: data.addedNotes ?? 0,
     tasks: mergedTasks,
     habits: mergedHabits,
+    notes: mergedNotes,
   }
 }

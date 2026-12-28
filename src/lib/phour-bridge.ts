@@ -887,7 +887,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '2.0.1',
+      appVersion: '2.1.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',

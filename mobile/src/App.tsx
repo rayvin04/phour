@@ -490,15 +490,18 @@ export function App() {
     setLanStatus(null)
     try {
       saveLanConfig({ url: lanUrl, pin: lanPin })
-      const result = await syncWithDesktopLan(lanUrl, lanPin, wsId, wsTasks, wsHabits)
+      const result = await syncWithDesktopLan(lanUrl, lanPin, wsId, wsTasks, wsHabits, wsNotes)
       setState((s) => ({
         ...s,
         tasks: [...s.tasks.filter((t) => t.workspaceId !== wsId), ...result.tasks],
         habits: [...s.habits.filter((h) => h.workspaceId !== wsId), ...result.habits],
+        notes: result.notes.length
+          ? [...s.notes.filter((n) => n.workspaceId !== wsId), ...result.notes]
+          : s.notes,
         lastSyncedAt: new Date().toISOString(),
       }))
       setLanStatus(
-        `Synced over Wi-Fi! Sent ${result.addedTasks} new tasks & ${result.addedHabits} habits; now ${result.tasks.length} tasks & ${result.habits.length} habits.`,
+        `Synced over Wi-Fi! Sent ${result.addedTasks} tasks, ${result.addedHabits} habits, ${result.addedNotes} notes; now ${result.tasks.length} tasks, ${result.habits.length} habits & ${result.notes.length} notes.`,
       )
       showToast('Synced with Phour Desktop over Wi-Fi')
     } catch (err) {
@@ -1382,7 +1385,7 @@ export function App() {
                         </span>
                       </div>
                       <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        Sync tasks &amp; habits directly with Phour Desktop over your home Wi-Fi — zero cloud servers. Start Local Wi-Fi Sync in Desktop Settings and paste the pairing URI below.
+                        Sync tasks, habits &amp; notes directly with Phour Desktop over your home Wi-Fi — zero cloud servers. Start Local Wi-Fi Sync in Desktop Settings and paste the pairing URI below.
                       </p>
                       <input
                         className="m-input"
