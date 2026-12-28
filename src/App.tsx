@@ -134,6 +134,18 @@ export function App() {
       .catch(() => {})
   }, [settings.theme, settings.accentId])
 
+  // Warm up lazy-loaded views right after startup so tab switching is instant
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void import('@/views/NotesView')
+      void import('@/views/CanvasView')
+      void import('@/views/FilesView')
+      void import('@/views/SettingsView')
+      void import('@/components/WorkspaceCoverModal')
+    }, 350)
+    return () => window.clearTimeout(id)
+  }, [])
+
   if (surface === 'sticky' && surfaceNoteId) {
     return <StickySurface noteId={surfaceNoteId} />
   }
@@ -1110,7 +1122,6 @@ function MainDesktopApp({
             onClose={() => setCoverModalProfileId(null)}
             onUpdated={async () => {
               await refreshAll()
-              showToast('Workspace cover updated')
             }}
           />
         </Suspense>

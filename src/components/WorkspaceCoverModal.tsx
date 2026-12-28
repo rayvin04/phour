@@ -33,29 +33,45 @@ export function WorkspaceCoverModal({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Only initialize the active tab when the modal opens or targets a different workspace,
+  // never when previewing icons/colors/covers on the same workspace.
   useEffect(() => {
     if (!open || !profile) return
     setError(null)
     if (profile.coverImagePath) {
       setTab('image')
-      void phourApi
-        .readFileDataUrl(profile.coverImagePath)
-        .then(setCustomDataUrl)
-        .catch(() => setCustomDataUrl(null))
+    } else if (profile.coverColor && /^#[0-9a-f]{6}$/i.test(profile.coverColor)) {
+      setCustomHex(profile.coverColor)
+      setTab('solid')
+    } else if (profile.coverPreset?.startsWith('gradient-')) {
+      setTab('gradient')
+    } else if (profile.coverPreset?.startsWith('solid-')) {
+      setTab('solid')
     } else {
-      setCustomDataUrl(null)
-      if (profile.coverColor && /^#[0-9a-f]{6}$/i.test(profile.coverColor)) {
-        setCustomHex(profile.coverColor)
-        setTab('solid')
-      } else if (profile.coverPreset?.startsWith('gradient-')) {
-        setTab('gradient')
-      } else if (profile.coverPreset?.startsWith('solid-')) {
-        setTab('solid')
-      } else {
-        setTab('pixel')
-      }
+      setTab('pixel')
     }
-  }, [open, profile])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, profile?.id])
+
+  // Keep custom cover image preview synced without resetting the active tab
+  useEffect(() => {
+    if (!open || !profile?.coverImagePath) {
+      setCustomDataUrl(null)
+      return
+    }
+    let cancelled = false
+    void phourApi
+      .readFileDataUrl(profile.coverImagePath)
+      .then((url) => {
+        if (!cancelled) setCustomDataUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setCustomDataUrl(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, profile?.coverImagePath])
 
   useEffect(() => {
     if (!open) return

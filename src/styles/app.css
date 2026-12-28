@@ -462,7 +462,7 @@ html[data-theme='light'] .file-pill-img {
   grid-template-columns: 236px minmax(0, 1fr);
   gap: 14px;
   min-height: calc(100vh - 220px);
-  align-items: start;
+  align-items: stretch;
 }
 
 .files-workbench.has-preview {
@@ -681,7 +681,7 @@ html[data-theme='light'] .file-pill-img {
   grid-template-columns: 268px minmax(0, 1fr);
   gap: 14px;
   min-height: calc(100vh - 230px);
-  align-items: start;
+  align-items: stretch;
 }
 
 .notes-workbench.has-inspector {
@@ -1547,6 +1547,14 @@ html[data-theme='light'] .hljs-type { color: #0284c7; }
   align-items: center;
   gap: 7px;
   margin-top: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.row-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pill {

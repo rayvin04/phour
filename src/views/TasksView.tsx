@@ -468,19 +468,22 @@ export function TasksView({
       >
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1fr) 108px 136px 118px auto',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
             gap: 8,
           }}
         >
           <input
             className="input"
+            style={{ flex: '1 1 280px', minWidth: 220 }}
             placeholder="Add a task (try: Pay rent tomorrow 3pm !high every month)..."
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
           <select
             className="select"
+            style={{ width: 108, flexShrink: 0 }}
             value={priority}
             onChange={(e) => setPriority(e.target.value as TaskPriority)}
             aria-label="Task priority"
@@ -492,12 +495,14 @@ export function TasksView({
           <input
             type="date"
             className="input"
+            style={{ width: 136, flexShrink: 0 }}
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
             aria-label="Task due date"
           />
           <select
             className="select"
+            style={{ width: 118, flexShrink: 0 }}
             value={recurrence}
             onChange={(e) => setRecurrence(e.target.value as TaskRecurrence | '')}
             aria-label="Task recurrence"
@@ -541,7 +546,8 @@ export function TasksView({
         )}
       </form>
 
-      {/* Filter & Search Row */}
+      {/* Filter & Search Row (only for Board & List views) */}
+      {(viewMode === 'board' || viewMode === 'list') && (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div className="segmented">
@@ -624,6 +630,7 @@ export function TasksView({
           </div>
         </div>
       </div>
+      )}
 
       {/* Bulk Actions Bar (v2.4.0) */}
       {bulkMode && bulkIds.length > 0 && (

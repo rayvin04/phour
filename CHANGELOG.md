@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.5.1] — Layout Overhaul, Workspace Icon Tab Fix & 4-Tab Settings Redesign
+- **Fixed Workspace Cover & Icon Modal (`WorkspaceCoverModal.tsx`):** Clicking an icon or color no longer jumps back to the Image tab or spams confirmation toasts — you can freely preview every icon and cover in place.
+- **4-Tab Organized Settings (`SettingsView.tsx`):** Grouped Settings into 4 crisp tabs (`Workspaces & Widgets`, `Sync, Backup & Import`, `AI Copilot & MCP`, `Appearance & Logs`) and merged the duplicate `.zip` Backup/Restore card into **Local Data, Backup & Trash**.
+- **Full-Height Aligned Workbenches (`NotesView`, `FilesView`, `DayTimelineView`, `TasksView`):** Fixed floating-short left sidebars in Notes and Local Files (`align-items: stretch`), hid irrelevant List/Board filter bars on Timeline & Calendar views, fixed 1-line task description truncation at compact widths (`1120px`), and added idle view prefetching to eliminate `"Loading view..."` flashes.
+
 ## [2.5.0] — Offline Mobile PWA LAN CSP, Local CSS Snippets & Frontend Code-Splitting
 - **Obsidian-Style Local CSS Snippets (`Settings → Appearance → Custom CSS Snippets`):** Drop `.css` files into `<vault>/snippets/` and toggle them live without rebuilding Phour.
 - **Offline Mobile PWA & Local Wi-Fi CSP (`mobile/`):** Bumped offline Service Worker cache (`phour-mobile-v2-5`), added `mobile-web-app-capable`, and allowed private RFC1918 LAN IPs (`192.168.*`, `10.*`, `172.*`) in Mobile CSP `connect-src` so phones on home Wi-Fi connect seamlessly to Desktop LAN Sync.

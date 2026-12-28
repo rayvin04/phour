@@ -97,7 +97,7 @@ export function DayTimelineView({
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '260px minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '292px minmax(0, 1fr)', gap: 14, alignItems: 'stretch' }}>
       {/* Left: Unscheduled Tasks */}
       <div className="card stack" style={{ gap: 10, padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -148,10 +148,8 @@ export function DayTimelineView({
                       color: 'var(--text-primary)',
                       fontSize: 12.5,
                       fontWeight: 500,
+                      lineHeight: 1.35,
                       cursor: 'pointer',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
                       flex: 1,
                     }}
                   >

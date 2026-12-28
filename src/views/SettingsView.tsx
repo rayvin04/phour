@@ -5,7 +5,6 @@ import {
   Check,
   Cloud,
   Copy,
-  Download,
   ExternalLink,
   FileText,
   FolderDown,
@@ -126,6 +125,7 @@ export function SettingsView({
   const [lanQrDataUrl, setLanQrDataUrl] = useState<string | null>(null)
   const [zipBackupBusy, setZipBackupBusy] = useState(false)
   const [zipBackupMessage, setZipBackupMessage] = useState<string | null>(null)
+  const [settingsTab, setSettingsTab] = useState<'general' | 'sync' | 'ai' | 'appearance'>('general')
   const [cssSnippets, setCssSnippets] = useState<CssSnippet[]>([])
   const [enabledSnippets, setEnabledSnippets] = useState<string[]>(() => getEnabledSnippetNames())
 
@@ -276,11 +276,34 @@ export function SettingsView({
         profile={activeProfile}
         customCoverUrl={customCoverUrl}
         title="Settings"
-        subtitle="Offline local profiles, Windows widgets, local MCP server, and optional Phour Web bridge"
+        subtitle="Offline local profiles, Windows widgets, local Wi-Fi sync, AI Copilot & appearance"
       />
 
+      {/* Settings Category Tabs */}
+      <div className="segmented" style={{ alignSelf: 'flex-start' }} role="tablist" aria-label="Settings categories">
+        {(
+          [
+            { id: 'general', label: 'Workspaces & Widgets' },
+            { id: 'sync', label: 'Sync, Backup & Import' },
+            { id: 'ai', label: 'AI Copilot & MCP' },
+            { id: 'appearance', label: 'Appearance & Logs' },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={settingsTab === t.id}
+            className={settingsTab === t.id ? 'active' : ''}
+            onClick={() => setSettingsTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {/* 1. Local Workspaces */}
-      <section className="card stack" style={{ gap: 14 }}>
+      <section className="card stack" style={{ gap: 14, display: settingsTab === 'general' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">Local Workspaces (100% Offline)</h2>
           <span className="pill">{profiles.length} on this PC · files never deleted on remove</span>
@@ -400,7 +423,7 @@ export function SettingsView({
       </section>
 
       {/* 2. Windows Widgets & Tray */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'general' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">Windows Widgets & System Tray</h2>
           <span className="pill mono">Alt+Space · Quick Capture</span>
@@ -462,7 +485,7 @@ export function SettingsView({
       </section>
 
       {/* 3. Explicit Phour Web Sync Bridge */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'sync' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
             <Cloud size={15} style={{ color: 'var(--accent)' }} />
@@ -664,7 +687,7 @@ export function SettingsView({
       </section>
 
       {/* 4. Local Data, Backup & Trash */}
-      <section className="card stack" style={{ gap: 14 }}>
+      <section className="card stack" style={{ gap: 14, display: settingsTab === 'sync' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
             <Archive size={15} style={{ color: 'var(--emerald)' }} />
@@ -719,6 +742,34 @@ export function SettingsView({
             </button>
             <button
               type="button"
+              className="btn btn-sm"
+              disabled={zipBackupBusy}
+              onClick={async () => {
+                setZipBackupBusy(true)
+                setZipBackupMessage(null)
+                try {
+                  const { open } = await import('@tauri-apps/plugin-dialog')
+                  const selected = await open({
+                    title: 'Restore Phour Vault Backup (.zip)',
+                    multiple: false,
+                    filters: [{ name: 'Phour Vault Backup (.zip)', extensions: ['zip'] }],
+                  })
+                  if (!selected || Array.isArray(selected)) return
+                  const restored = await phourApi.restoreVaultBackupZip(selected)
+                  onVaultRestored?.()
+                  setZipBackupMessage(`Restored backup into new workspace "${restored.name}" (${restored.vaultPath})`)
+                } catch (err) {
+                  setZipBackupMessage(err instanceof Error ? err.message : String(err))
+                } finally {
+                  setZipBackupBusy(false)
+                }
+              }}
+            >
+              <Upload size={13} />
+              <span>Restore (.zip)</span>
+            </button>
+            <button
+              type="button"
               className="btn btn-primary btn-sm"
               disabled={busyBackup}
               onClick={async () => {
@@ -743,6 +794,12 @@ export function SettingsView({
             </button>
           </div>
         </div>
+
+        {zipBackupMessage && (
+          <div style={{ fontSize: 12, color: 'var(--emerald)', wordBreak: 'break-word' }}>
+            {zipBackupMessage}
+          </div>
+        )}
 
         {backupMessage && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', fontSize: 12, color: backupPath ? 'var(--emerald)' : 'var(--rose)' }}>
@@ -815,7 +872,7 @@ export function SettingsView({
       </section>
 
       {/* 5. Local AI / MCP Server */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'ai' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
             <Terminal size={15} style={{ color: 'var(--orchid)' }} />
@@ -881,7 +938,7 @@ export function SettingsView({
       </section>
 
       {/* 4b. Obsidian / Notion Vault Importer */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'sync' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
             <FolderDown size={15} style={{ color: 'var(--emerald)' }} />
@@ -932,7 +989,7 @@ export function SettingsView({
       </section>
 
       {/* 4c. Opt-In Local AI Copilot (Ollama / BYOK) */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'ai' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
             <Sparkles size={15} style={{ color: 'var(--accent)' }} />
@@ -1102,7 +1159,7 @@ export function SettingsView({
       </section>
 
       {/* 4d. Zero-Cloud Local Wi-Fi Sync (Desktop <-> Mobile) */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'sync' ? undefined : 'none' }}>
         <div className="card-header" style={{ marginBottom: 0 }}>
           <h2 className="card-title">
             <Wifi size={15} style={{ color: 'var(--cyan)' }} />
@@ -1208,87 +1265,8 @@ export function SettingsView({
         )}
       </section>
 
-      {/* 4e. 1-Click Full Vault .zip Backup & Safe Restore */}
-      <section className="card stack" style={{ gap: 12 }}>
-        <div className="card-header" style={{ marginBottom: 0 }}>
-          <h2 className="card-title">
-            <Archive size={15} style={{ color: 'var(--emerald)' }} />
-            <span>Full Vault .zip Backup &amp; Safe Restore</span>
-          </h2>
-          <span className="pill">100% Portable</span>
-        </div>
-        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Export your entire active workspace (<code>phour.db</code>, Markdown notes, stickies, and canvas assets) into a single portable <code>.zip</code> archive. Restoring a backup always creates a <strong>new workspace</strong> so your existing files are never overwritten.
-        </p>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={zipBackupBusy}
-            onClick={async () => {
-              setZipBackupBusy(true)
-              setZipBackupMessage(null)
-              try {
-                const { save } = await import('@tauri-apps/plugin-dialog')
-                const safeName = (activeProfile?.name || 'Phour').replace(/[^a-zA-Z0-9_-]+/g, '-')
-                const dateStamp = new Date().toISOString().slice(0, 10)
-                const dest = await save({
-                  title: 'Export Phour Vault Backup (.zip)',
-                  defaultPath: `Phour-${safeName}-${dateStamp}.zip`,
-                  filters: [{ name: 'Phour Vault Backup (.zip)', extensions: ['zip'] }],
-                })
-                if (!dest) return
-                const res = await phourApi.exportVaultBackupZip(dest)
-                const kb = Math.max(1, Math.round(res.totalBytes / 1024))
-                setZipBackupMessage(`Exported ${res.fileCount} files (${kb} KB) to ${res.zipPath}`)
-              } catch (err) {
-                setZipBackupMessage(err instanceof Error ? err.message : String(err))
-              } finally {
-                setZipBackupBusy(false)
-              }
-            }}
-          >
-            <Download size={13} />
-            <span>{zipBackupBusy ? 'Working…' : 'Export Vault .zip'}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={zipBackupBusy}
-            onClick={async () => {
-              setZipBackupBusy(true)
-              setZipBackupMessage(null)
-              try {
-                const { open } = await import('@tauri-apps/plugin-dialog')
-                const selected = await open({
-                  title: 'Restore Phour Vault Backup (.zip)',
-                  multiple: false,
-                  filters: [{ name: 'Phour Vault Backup (.zip)', extensions: ['zip'] }],
-                })
-                if (!selected || Array.isArray(selected)) return
-                const restored = await phourApi.restoreVaultBackupZip(selected)
-                onVaultRestored?.()
-                setZipBackupMessage(`Restored backup into new workspace "${restored.name}" (${restored.vaultPath})`)
-              } catch (err) {
-                setZipBackupMessage(err instanceof Error ? err.message : String(err))
-              } finally {
-                setZipBackupBusy(false)
-              }
-            }}
-          >
-            <Upload size={13} />
-            <span>Restore .zip into New Workspace</span>
-          </button>
-        </div>
-        {zipBackupMessage && (
-          <div style={{ fontSize: 12, color: 'var(--text-secondary)', wordBreak: 'break-word' }}>
-            {zipBackupMessage}
-          </div>
-        )}
-      </section>
-
       {/* 5. Appearance */}
-      <section className="card stack" style={{ gap: 12 }}>
+      <section className="card stack" style={{ gap: 12, display: settingsTab === 'appearance' ? undefined : 'none' }}>
         <h2 className="card-title">Appearance</h2>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1424,7 +1402,7 @@ export function SettingsView({
 
       {/* 6. Diagnostics & Local Logs */}
       {diagInfo && (
-        <section className="card stack" style={{ gap: 10 }}>
+        <section className="card stack" style={{ gap: 10, display: settingsTab === 'appearance' ? undefined : 'none' }}>
           <div className="card-header" style={{ marginBottom: 0 }}>
             <h2 className="card-title">
               <Terminal size={15} style={{ color: 'var(--cyan)' }} />
