@@ -1,5 +1,5 @@
-import { computeStreak, safeId } from '@/lib/store'
-import type { MobileAppState, MobileHabit, MobileNote, MobileTask } from '@/types'
+import { computeStreak, safeId } from './store'
+import type { MobileAppState, MobileHabit, MobileNote, MobileTask } from '../types'
 
 const TOKEN_KEY = 'phour_mobile_sync_token'
 
@@ -173,4 +173,187 @@ export async function pushToPhourWeb(
     }),
   })
   if (!res.ok) throw new Error(`Push failed (HTTP ${res.status})`)
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Cloud Local Wi-Fi LAN Sync (Phour Desktop <-> Phour Mobile)
+// ---------------------------------------------------------------------------
+
+const LAN_CONFIG_KEY = 'phour_mobile_lan_config'
+
+export interface LanSyncConfig {
+  url: string
+  pin: string
+}
+
+export function getSavedLanConfig(): LanSyncConfig | null {
+  try {
+    const raw = localStorage.getItem(LAN_CONFIG_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<LanSyncConfig>
+    if (typeof parsed.url === 'string' && typeof parsed.pin === 'string') {
+      return { url: parsed.url, pin: parsed.pin }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function saveLanConfig(config: LanSyncConfig | null) {
+  try {
+    if (!config || !config.url.trim()) {
+      localStorage.removeItem(LAN_CONFIG_KEY)
+    } else {
+      localStorage.setItem(
+        LAN_CONFIG_KEY,
+        JSON.stringify({ url: config.url.trim().replace(/\/$/, ''), pin: config.pin.trim() }),
+      )
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function parseLanPairingUri(raw: string): LanSyncConfig | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  try {
+    // Support phour-lan://pair?url=...&pin=...
+    if (trimmed.toLowerCase().startsWith('phour-lan://')) {
+      const normalized = trimmed.replace(/^phour-lan:\/\//i, 'http://')
+      const parsed = new URL(normalized)
+      const url = (parsed.searchParams.get('url') ?? '').trim().replace(/\/$/, '')
+      const pin = (parsed.searchParams.get('pin') ?? '').trim()
+      if (!url || !/^https?:\/\//i.test(url)) return null
+      return { url, pin }
+    }
+    // Support direct http(s)://ip:port?pin=...
+    if (/^https?:\/\//i.test(trimmed)) {
+      const parsed = new URL(trimmed)
+      const pin = (parsed.searchParams.get('pin') ?? '').trim()
+      const cleanUrl = `${parsed.protocol}//${parsed.host}`
+      return { url: cleanUrl, pin }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export async function checkLanDesktopHealth(
+  baseUrl: string,
+): Promise<{ ok: boolean; workspace: string }> {
+  const clean = baseUrl.trim().replace(/\/$/, '')
+  if (!clean) throw new Error('Enter your Desktop LAN URL first.')
+  const res = await fetch(`${clean}/health`)
+  if (!res.ok) throw new Error(`Desktop LAN server returned HTTP ${res.status}`)
+  const data = (await res.json()) as { ok?: boolean; workspace?: string }
+  if (!data.ok) throw new Error('Unexpected response from Phour Desktop.')
+  return { ok: true, workspace: data.workspace ?? 'Desktop Workspace' }
+}
+
+export async function syncWithDesktopLan(
+  baseUrl: string,
+  pin: string,
+  localWorkspaceId: string,
+  localTasks: MobileTask[],
+  localHabits: MobileHabit[],
+): Promise<{
+  addedTasks: number
+  addedHabits: number
+  tasks: MobileTask[]
+  habits: MobileHabit[]
+}> {
+  const clean = baseUrl.trim().replace(/\/$/, '')
+  const cleanPin = pin.trim()
+  if (!clean) throw new Error('Enter your Desktop LAN URL first.')
+  if (!cleanPin) throw new Error('Enter the 6-digit pairing PIN from Phour Desktop.')
+
+  const res = await fetch(`${clean}/api/lan-sync/merge`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Phour-Pin': cleanPin,
+    },
+    body: JSON.stringify({
+      tasks: localTasks.map((t) => ({
+        title: t.title,
+        priority: t.priority,
+        dueDate: t.dueDate ?? null,
+      })),
+      habits: localHabits.map((h) => ({
+        title: h.title,
+        frequency: h.frequency,
+      })),
+    }),
+  })
+  if (res.status === 401) {
+    throw new Error('Invalid pairing PIN. Check Settings → Local Wi-Fi Sync on Phour Desktop.')
+  }
+  if (!res.ok) {
+    throw new Error(`Wi-Fi LAN sync failed (HTTP ${res.status})`)
+  }
+  const data = (await res.json()) as {
+    ok?: boolean
+    addedTasks?: number
+    addedHabits?: number
+    tasks?: Array<{
+      id?: string
+      title: string
+      completed?: boolean
+      archived?: boolean
+      priority?: string
+      dueDate?: string | null
+      createdAt?: string
+    }>
+    habits?: Array<{
+      id?: string
+      title: string
+      frequency?: string
+      completedDates?: string[]
+    }>
+  }
+
+  const now = new Date().toISOString()
+  const localSubtaskMap = new Map<string, MobileTask['subtasks']>()
+  for (const lt of localTasks) {
+    if (lt.subtasks && lt.subtasks.length > 0) {
+      localSubtaskMap.set(lt.title.trim().toLowerCase(), lt.subtasks)
+    }
+  }
+
+  const mergedTasks: MobileTask[] = (data.tasks ?? [])
+    .filter((t) => !t.archived)
+    .map((t) => ({
+      id: t.id || safeId(),
+      workspaceId: localWorkspaceId,
+      title: t.title,
+      completed: Boolean(t.completed),
+      priority: t.priority === 'high' || t.priority === 'low' ? t.priority : 'medium',
+      dueDate: t.dueDate ?? null,
+      subtasks: localSubtaskMap.get(t.title.trim().toLowerCase()) ?? [],
+      createdAt: t.createdAt ?? now,
+    }))
+
+  const mergedHabits: MobileHabit[] = (data.habits ?? []).map((h) => {
+    const dates = Array.isArray(h.completedDates) ? h.completedDates : []
+    const freq =
+      h.frequency === 'weekdays' || h.frequency === 'weekly' ? h.frequency : 'daily'
+    return {
+      id: h.id || safeId(),
+      workspaceId: localWorkspaceId,
+      title: h.title,
+      frequency: freq,
+      streak: computeStreak(dates),
+      completedDates: dates,
+    }
+  })
+
+  return {
+    addedTasks: data.addedTasks ?? 0,
+    addedHabits: data.addedHabits ?? 0,
+    tasks: mergedTasks,
+    habits: mergedHabits,
+  }
 }

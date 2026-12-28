@@ -29,6 +29,7 @@ import {
   Printer,
   Rows3,
   Search,
+  Sparkles,
   StickyNote,
   Trash2,
   Type,
@@ -83,6 +84,7 @@ interface NotesViewProps {
   onCreateNote: (ext: 'md' | 'txt', folder?: string) => Promise<NoteItem>
   onOpenDailyNote: () => Promise<void>
   onOpenVaultSearch: () => void
+  onOpenAiCopilot?: () => void
   onFocusFullscreenChange?: (active: boolean) => void
   onSaveNote: (id: string, patch: { title?: string; content?: string; folder?: string; pinned?: boolean }) => Promise<void>
   onDeleteNote: (id: string) => Promise<void>
@@ -130,6 +132,7 @@ export function NotesView({
   onCreateNote,
   onOpenDailyNote,
   onOpenVaultSearch,
+  onOpenAiCopilot,
   onFocusFullscreenChange,
   onSaveNote,
   onDeleteNote,
@@ -560,6 +563,20 @@ export function NotesView({
                     <Network size={13} style={{ display: 'block' }} />
                   </button>
                 </div>
+                {onOpenAiCopilot && (
+                  <button
+                    type="button"
+                    className="btn btn-sm hero-btn"
+                    onClick={async () => {
+                      await flushPendingSave()
+                      onOpenAiCopilot()
+                    }}
+                    title="Summarize, extract tasks, or polish this note with AI Copilot"
+                  >
+                    <Sparkles size={13} />
+                    <span>Copilot</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-sm hero-btn"

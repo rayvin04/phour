@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.0.1] — Mobile Zero-Cloud Wi-Fi Sync Client & Desktop UX Polish
+- **Zero-Cloud Local Wi-Fi Sync Client in Phour Mobile (`Settings → Zero-Cloud Wi-Fi Sync`):** Paste the `phour-lan://pair?...` URI from Phour Desktop (or enter your Desktop LAN URL + 6-digit PIN), test `/health`, and merge tasks & habits directly over local Wi-Fi with zero cloud servers.
+- **1-Click AI Copilot in Notes (`Notes → Copilot`):** Summarize, extract tasks, or polish the active note right from the Notes toolbar after flushing pending edits.
+- **Spatial Canvas Visible Undo / Redo & Multi-Select Pill:** Dedicated Undo (`Ctrl+Z`) and Redo (`Ctrl+Y`) buttons with live disabled states plus a `{N} selected` indicator when multi-selecting cards with `Shift+Click`.
+
 ## [2.0.0] — Milestone Release: Zero-Cloud Wi-Fi LAN Sync, Pomodoro Auto-Cycles, Flexible Habits, Canvas Undo/Redo & Clipboard History
 - **Zero-Cloud Local Wi-Fi Sync (`Settings → Zero-Cloud Local Wi-Fi Sync`):** Built-in pure-Rust LAN HTTP sync server (`lan_sync.rs`) with 6-digit PIN authentication and pairing URI so **Phour Mobile** and **Phour Desktop** sync directly over home Wi-Fi with zero cloud servers.
 - **Pomodoro Auto-Cycles (`25 / 5` & `50 / 10`):** Automatically transitions from a completed Focus sprint into a calm emerald Break countdown with 1-click **Skip break** and break-complete notifications.

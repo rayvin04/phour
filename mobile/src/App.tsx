@@ -27,6 +27,7 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  Wifi,
 } from 'lucide-react'
 import { AnimatePresence, domAnimation, LazyMotion, m } from 'motion/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -40,11 +41,16 @@ import {
 import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
 import { computeStreak, lastNDates, loadState, safeId, saveState, todayIso } from '@/lib/store'
 import {
+  checkLanDesktopHealth,
   fetchRemoteWorkspaces,
+  getSavedLanConfig,
   getSavedSyncToken,
+  parseLanPairingUri,
   pullFromPhourWeb,
   pushToPhourWeb,
+  saveLanConfig,
   saveSyncToken,
+  syncWithDesktopLan,
 } from '@/lib/sync'
 import type { MobileAppState, MobileTab, TaskPriority } from '@/types'
 
@@ -153,6 +159,14 @@ export function App() {
   const [hasToken, setHasToken] = useState(() => Boolean(getSavedSyncToken()))
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncStatus, setSyncStatus] = useState<string | null>(null)
+
+  // Zero-Cloud Local Wi-Fi LAN Sync state (Desktop <-> Mobile)
+  const [lanUrl, setLanUrl] = useState(() => getSavedLanConfig()?.url ?? '')
+  const [lanPin, setLanPin] = useState(() => getSavedLanConfig()?.pin ?? '')
+  const [lanPairingInput, setLanPairingInput] = useState('')
+  const [lanBusy, setLanBusy] = useState(false)
+  const [lanStatus, setLanStatus] = useState<string | null>(null)
+  const [lanWorkspaceName, setLanWorkspaceName] = useState<string | null>(null)
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
@@ -431,6 +445,66 @@ export function App() {
       setSyncStatus(err instanceof Error ? err.message : String(err))
     } finally {
       setSyncBusy(false)
+    }
+  }
+
+  const handleApplyPairingUri = (raw: string) => {
+    setLanPairingInput(raw)
+    const parsed = parseLanPairingUri(raw)
+    if (parsed) {
+      setLanUrl(parsed.url)
+      if (parsed.pin) setLanPin(parsed.pin)
+      saveLanConfig(parsed)
+      setLanStatus(`Pairing URI loaded (${parsed.url})`)
+      showToast('Desktop LAN pairing loaded')
+    }
+  }
+
+  const handleTestLan = async () => {
+    if (!lanUrl.trim()) {
+      setLanStatus('Paste a phour-lan:// URI or enter your Desktop LAN URL first.')
+      return
+    }
+    setLanBusy(true)
+    setLanStatus(null)
+    try {
+      saveLanConfig({ url: lanUrl, pin: lanPin })
+      const health = await checkLanDesktopHealth(lanUrl)
+      setLanWorkspaceName(health.workspace)
+      setLanStatus(`Connected to Phour Desktop (${health.workspace}) on local Wi-Fi.`)
+      showToast(`Found Desktop: ${health.workspace}`)
+    } catch (err) {
+      setLanWorkspaceName(null)
+      setLanStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLanBusy(false)
+    }
+  }
+
+  const handleLanSync = async () => {
+    if (!lanUrl.trim() || !lanPin.trim()) {
+      setLanStatus('Enter both your Desktop LAN URL and 6-digit PIN.')
+      return
+    }
+    setLanBusy(true)
+    setLanStatus(null)
+    try {
+      saveLanConfig({ url: lanUrl, pin: lanPin })
+      const result = await syncWithDesktopLan(lanUrl, lanPin, wsId, wsTasks, wsHabits)
+      setState((s) => ({
+        ...s,
+        tasks: [...s.tasks.filter((t) => t.workspaceId !== wsId), ...result.tasks],
+        habits: [...s.habits.filter((h) => h.workspaceId !== wsId), ...result.habits],
+        lastSyncedAt: new Date().toISOString(),
+      }))
+      setLanStatus(
+        `Synced over Wi-Fi! Sent ${result.addedTasks} new tasks & ${result.addedHabits} habits; now ${result.tasks.length} tasks & ${result.habits.length} habits.`,
+      )
+      showToast('Synced with Phour Desktop over Wi-Fi')
+    } catch (err) {
+      setLanStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLanBusy(false)
     }
   }
 
@@ -1295,6 +1369,68 @@ export function App() {
                         <h1 className="pixel-heading">Settings</h1>
                         <p className="hero-sub">Offline vault &amp; Phour Sync Bridge</p>
                       </div>
+                    </div>
+
+                    <div className="m-card">
+                      <div className="m-card-head">
+                        <h2 className="m-card-title" style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <Wifi size={15} style={{ color: 'var(--emerald)' }} />
+                          <span>Zero-Cloud Wi-Fi Sync (Desktop)</span>
+                        </h2>
+                        <span className="m-pill">
+                          {lanWorkspaceName ? lanWorkspaceName : 'Same Wi-Fi'}
+                        </span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                        Sync tasks &amp; habits directly with Phour Desktop over your home Wi-Fi — zero cloud servers. Start Local Wi-Fi Sync in Desktop Settings and paste the pairing URI below.
+                      </p>
+                      <input
+                        className="m-input"
+                        placeholder="Paste phour-lan://pair?url=...&pin=..."
+                        value={lanPairingInput}
+                        onChange={(e) => handleApplyPairingUri(e.target.value)}
+                      />
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          className="m-input"
+                          style={{ flex: 2, minHeight: 40, fontSize: 12.5 }}
+                          placeholder="http://192.168.1.x:47892"
+                          value={lanUrl}
+                          onChange={(e) => setLanUrl(e.target.value)}
+                        />
+                        <input
+                          className="m-input"
+                          style={{ flex: 1, minHeight: 40, fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}
+                          placeholder="6-digit PIN"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={lanPin}
+                          onChange={(e) => setLanPin(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="m-btn"
+                          style={{ flex: 1 }}
+                          disabled={lanBusy}
+                          onClick={() => void handleTestLan()}
+                        >
+                          <Wifi size={14} />
+                          <span>Test Wi-Fi</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="m-btn m-btn-primary"
+                          style={{ flex: 1 }}
+                          disabled={lanBusy || !lanUrl.trim() || !lanPin.trim()}
+                          onClick={() => void handleLanSync()}
+                        >
+                          <ArrowDownToLine size={14} />
+                          <span>{lanBusy ? 'Syncing…' : 'Sync Now'}</span>
+                        </button>
+                      </div>
+                      {lanStatus && <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{lanStatus}</div>}
                     </div>
 
                     <div className="m-card">

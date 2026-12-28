@@ -11,9 +11,11 @@ import {
   Maximize2,
   Minus,
   Plus,
+  Redo2,
   RotateCcw,
   Search,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -178,7 +180,57 @@ export function CanvasView({
     setEdgeLabelDraft(selectedEdge?.label ?? '')
   }, [selectedEdge?.id, selectedEdge?.label])
 
-  // Keyboard delete for selected edge & Escape to dismiss popovers
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return
+    const batch = undoStack[undoStack.length - 1]
+    setUndoStack((s) => s.slice(0, -1))
+    setRedoStack((r) => [...r.slice(-19), batch])
+    void Promise.all(
+      batch.map((item) =>
+        phourApi.updateCanvasCard({
+          id: item.id,
+          x: item.prev.x,
+          y: item.prev.y,
+          width: item.prev.width,
+          height: item.prev.height,
+        }),
+      ),
+    ).then(() => {
+      setDraftFrames((prev) => {
+        const next = { ...prev }
+        for (const item of batch) next[item.id] = item.prev
+        return next
+      })
+      return onCardsChanged()
+    })
+  }, [undoStack, onCardsChanged])
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.length === 0) return
+    const batch = redoStack[redoStack.length - 1]
+    setRedoStack((r) => r.slice(0, -1))
+    setUndoStack((s) => [...s.slice(-19), batch])
+    void Promise.all(
+      batch.map((item) =>
+        phourApi.updateCanvasCard({
+          id: item.id,
+          x: item.next.x,
+          y: item.next.y,
+          width: item.next.width,
+          height: item.next.height,
+        }),
+      ),
+    ).then(() => {
+      setDraftFrames((prev) => {
+        const next = { ...prev }
+        for (const item of batch) next[item.id] = item.next
+        return next
+      })
+      return onCardsChanged()
+    })
+  }, [redoStack, onCardsChanged])
+
+  // Keyboard delete for selected edge, Undo/Redo, & Escape to dismiss popovers
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (document.activeElement as HTMLElement | null)?.tagName
@@ -193,27 +245,7 @@ export function CanvasView({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && tag !== 'INPUT' && tag !== 'TEXTAREA') {
         if (undoStack.length > 0) {
           e.preventDefault()
-          const batch = undoStack[undoStack.length - 1]
-          setUndoStack((s) => s.slice(0, -1))
-          setRedoStack((r) => [...r.slice(-19), batch])
-          void Promise.all(
-            batch.map((item) =>
-              phourApi.updateCanvasCard({
-                id: item.id,
-                x: item.prev.x,
-                y: item.prev.y,
-                width: item.prev.width,
-                height: item.prev.height,
-              }),
-            ),
-          ).then(() => {
-            setDraftFrames((prev) => {
-              const next = { ...prev }
-              for (const item of batch) next[item.id] = item.prev
-              return next
-            })
-            return onCardsChanged()
-          })
+          handleUndo()
         }
         return
       }
@@ -225,27 +257,7 @@ export function CanvasView({
       ) {
         if (redoStack.length > 0) {
           e.preventDefault()
-          const batch = redoStack[redoStack.length - 1]
-          setRedoStack((r) => r.slice(0, -1))
-          setUndoStack((s) => [...s.slice(-19), batch])
-          void Promise.all(
-            batch.map((item) =>
-              phourApi.updateCanvasCard({
-                id: item.id,
-                x: item.next.x,
-                y: item.next.y,
-                width: item.next.width,
-                height: item.next.height,
-              }),
-            ),
-          ).then(() => {
-            setDraftFrames((prev) => {
-              const next = { ...prev }
-              for (const item of batch) next[item.id] = item.next
-              return next
-            })
-            return onCardsChanged()
-          })
+          handleRedo()
         }
         return
       }
@@ -259,7 +271,7 @@ export function CanvasView({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedEdgeId, undoStack, redoStack, onEdgesChanged, onCardsChanged])
+  }, [selectedEdgeId, undoStack.length, redoStack.length, handleUndo, handleRedo, onEdgesChanged])
 
   // Flush any unsaved inline card title/body edits when switching away from Canvas
   useEffect(() => {
@@ -774,12 +786,50 @@ export function CanvasView({
             {cards.length} {cards.length === 1 ? 'node' : 'nodes'} · {edges.length}{' '}
             {edges.length === 1 ? 'arrow' : 'arrows'}
           </span>
+          {selectedCardIds.length > 0 && (
+            <span
+              className="pill"
+              style={{
+                borderColor: 'var(--accent)',
+                background: 'var(--accent-soft)',
+                color: 'var(--text-primary)',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {selectedCardIds.length} selected
+            </span>
+          )}
           <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-            Hover any card edge to drag a connector arrow
+            Hover any card edge to drag a connector arrow · Shift+Click to multi-select
           </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ padding: '0 7px' }}
+            disabled={undoStack.length === 0}
+            onClick={handleUndo}
+            title="Undo move/resize (Ctrl+Z)"
+            aria-label="Undo canvas action"
+          >
+            <Undo2 size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ padding: '0 7px' }}
+            disabled={redoStack.length === 0}
+            onClick={handleRedo}
+            title="Redo move/resize (Ctrl+Y)"
+            aria-label="Redo canvas action"
+          >
+            <Redo2 size={13} />
+          </button>
+
+          <span style={{ width: 1, height: 18, background: 'var(--border-subtle)', margin: '0 2px' }} />
+
           <button
             type="button"
             className="btn btn-sm"

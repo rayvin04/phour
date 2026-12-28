@@ -882,6 +882,7 @@ function MainDesktopApp({
                       }}
                       onOpenDailyNote={handleOpenDailyNote}
                       onOpenVaultSearch={() => setVaultSearchOpen(true)}
+                      onOpenAiCopilot={() => setAiCopilotOpen(true)}
                       onFocusFullscreenChange={handleNotesFocusFullscreen}
                       onSaveNote={async (id, patch) => {
                         await phourApi.updateNote({ id, ...patch })
