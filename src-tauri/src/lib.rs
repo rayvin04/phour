@@ -15,9 +15,9 @@ use models::{
     DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile,
     ProfilesState, RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task,
     TextPreviewResult, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
-    UpdateTaskInput, VaultImportSummary, ZipEntryItem,
+    UpdateTaskInput, VaultBackupResult, VaultImportSummary, ZipEntryItem,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -1331,6 +1331,38 @@ async fn execute_sync(
     Ok(result)
 }
 
+#[tauri::command]
+async fn export_vault_backup_zip(
+    state: State<'_, AppState>,
+    destination_path: String,
+) -> Result<VaultBackupResult, String> {
+    let vault = active_vault_path(&state)?;
+    let dest = PathBuf::from(destination_path);
+    tauri::async_runtime::spawn_blocking(move || storage::export_vault_backup_zip(&vault, &dest))
+        .await
+        .map_err(|e| format!("Backup task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn restore_vault_backup_zip(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    watcher: State<'_, watcher::VaultWatcher>,
+    zip_path: String,
+    workspace_name: Option<String>,
+) -> Result<Profile, String> {
+    let mut guard = state.profiles.lock().map_err(|_| "Lock error")?;
+    let profile = storage::restore_vault_backup_zip(
+        &mut guard,
+        Path::new(&zip_path),
+        workspace_name,
+    )?;
+    let new_vault = PathBuf::from(&profile.vault_path);
+    let _ = watcher.watch_vault(app.clone(), &new_vault);
+    widgets::broadcast_data_change(&app, "all");
+    Ok(profile)
+}
+
 // ---------------------------------------------------------------------------
 // App Entrypoint: Tray, Deep Link, Global Hotkey, Close-to-Tray
 // ---------------------------------------------------------------------------
@@ -1624,7 +1656,9 @@ pub fn run() {
             set_sync_link,
             fetch_remote_workspaces,
             preview_sync_diff,
-            execute_sync
+            execute_sync,
+            export_vault_backup_zip,
+            restore_vault_backup_zip
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phour");

@@ -433,6 +433,14 @@ pub struct VaultImportSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct VaultBackupResult {
+    pub zip_path: String,
+    pub file_count: usize,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SyncConflict {
     pub entity_type: String,
     pub local_id: String,

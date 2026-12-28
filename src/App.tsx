@@ -987,6 +987,7 @@ function MainDesktopApp({
                       onNewSticky={() => void handleNewSticky()}
                       onOpenCoverForProfile={(p) => setCoverModalProfileId(p.id)}
                       onNotesImported={() => void phourApi.listNotes().then(setNotes)}
+                      onVaultRestored={() => void refreshAll()}
                       onOpenAiCopilot={() => setAiCopilotOpen(true)}
                     />
                   )}

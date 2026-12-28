@@ -307,6 +307,12 @@ export interface CanvasEdge {
   updatedAt: string
 }
 
+export interface VaultBackupResult {
+  zipPath: string
+  fileCount: number
+  totalBytes: number
+}
+
 export type NavSection =
   | 'home'
   | 'tasks'

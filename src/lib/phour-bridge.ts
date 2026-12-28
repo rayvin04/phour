@@ -887,7 +887,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '2.1.0',
+      appVersion: '2.2.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',
@@ -1273,6 +1273,24 @@ export const phourApi = {
       writePreviewDb(db)
     }
     return { syncedAt: now, pushed: 0, pulled: 0 }
+  },
+  async exportVaultBackupZip(destinationPath: string): Promise<{
+    zipPath: string
+    fileCount: number
+    totalBytes: number
+  }> {
+    if (isTauriRuntime()) return invoke('export_vault_backup_zip', { destinationPath })
+    return { zipPath: destinationPath, fileCount: 3, totalBytes: 12_400 }
+  },
+  async restoreVaultBackupZip(zipPath: string, workspaceName?: string): Promise<Profile> {
+    if (isTauriRuntime()) {
+      return invoke('restore_vault_backup_zip', {
+        zipPath,
+        workspaceName: workspaceName ?? null,
+      })
+    }
+    const db = readPreviewDb()
+    return db.profiles.profiles[0]
   },
 
   // Live Cross-Window Event Listener

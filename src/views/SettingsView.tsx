@@ -5,6 +5,7 @@ import {
   Check,
   Cloud,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   FolderDown,
@@ -21,8 +22,10 @@ import {
   Terminal,
   Trash2,
   Unlink,
+  Upload,
   Wifi,
 } from 'lucide-react'
+import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
@@ -54,6 +57,7 @@ interface SettingsViewProps {
   onNewSticky: () => void
   onOpenCoverForProfile: (profile: Profile) => void
   onNotesImported?: () => void
+  onVaultRestored?: () => void
   onOpenAiCopilot?: () => void
 }
 
@@ -71,6 +75,7 @@ export function SettingsView({
   onNewSticky,
   onOpenCoverForProfile,
   onNotesImported,
+  onVaultRestored,
   onOpenAiCopilot,
 }: SettingsViewProps) {
   const [newProfileName, setNewProfileName] = useState('')
@@ -116,6 +121,31 @@ export function SettingsView({
     pairingUri: '',
   })
   const [lanCopied, setLanCopied] = useState(false)
+  const [lanQrDataUrl, setLanQrDataUrl] = useState<string | null>(null)
+  const [zipBackupBusy, setZipBackupBusy] = useState(false)
+  const [zipBackupMessage, setZipBackupMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!lanStatus.running || !lanStatus.pairingUri) {
+      setLanQrDataUrl(null)
+      return
+    }
+    let cancelled = false
+    void QRCode.toDataURL(lanStatus.pairingUri, {
+      width: 144,
+      margin: 1,
+      color: { dark: '#111827', light: '#ffffff' },
+    })
+      .then((url) => {
+        if (!cancelled) setLanQrDataUrl(url)
+      })
+      .catch(() => {
+        if (!cancelled) setLanQrDataUrl(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [lanStatus.running, lanStatus.pairingUri])
 
   const refreshTrash = async () => {
     const list = await phourApi.listTrashedNotes().catch(() => [])
@@ -1108,43 +1138,140 @@ export function SettingsView({
               background: 'var(--bg-app)',
               border: '1px solid var(--border-subtle)',
               display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
+              alignItems: 'center',
+              gap: 16,
+              flexWrap: 'wrap',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                  LAN Endpoint
-                </div>
-                <div className="mono" style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--cyan)', marginTop: 2 }}>
-                  {lanStatus.url}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                  6-Digit Pairing PIN
-                </div>
-                <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 16, color: 'var(--emerald)', marginTop: 2, letterSpacing: '0.08em' }}>
-                  {lanStatus.pin}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(lanStatus.pairingUri)
-                  setLanCopied(true)
-                  window.setTimeout(() => setLanCopied(false), 1800)
+            {lanQrDataUrl && (
+              <img
+                src={lanQrDataUrl}
+                alt="Phour Wi-Fi Sync QR Code"
+                width={116}
+                height={116}
+                style={{
+                  borderRadius: 10,
+                  background: '#ffffff',
+                  padding: 4,
+                  border: '1px solid var(--border-strong)',
+                  flexShrink: 0,
                 }}
-              >
-                {lanCopied ? <Check size={13} /> : <Copy size={13} />}
-                <span>{lanCopied ? 'Copied URI' : 'Copy Pairing URI'}</span>
-              </button>
+              />
+            )}
+            <div style={{ flex: 1, minWidth: 220, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    LAN Endpoint
+                  </div>
+                  <div className="mono" style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--cyan)', marginTop: 2 }}>
+                    {lanStatus.url}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    6-Digit Pairing PIN
+                  </div>
+                  <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 16, color: 'var(--emerald)', marginTop: 2, letterSpacing: '0.08em' }}>
+                    {lanStatus.pin}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(lanStatus.pairingUri)
+                    setLanCopied(true)
+                    window.setTimeout(() => setLanCopied(false), 1800)
+                  }}
+                >
+                  {lanCopied ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{lanCopied ? 'Copied URI' : 'Copy Pairing URI'}</span>
+                </button>
+              </div>
+              <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                {lanStatus.pairingUri}
+              </div>
             </div>
-            <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-              {lanStatus.pairingUri}
-            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 4e. 1-Click Full Vault .zip Backup & Safe Restore */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <Archive size={15} style={{ color: 'var(--emerald)' }} />
+            <span>Full Vault .zip Backup &amp; Safe Restore</span>
+          </h2>
+          <span className="pill">100% Portable</span>
+        </div>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          Export your entire active workspace (<code>phour.db</code>, Markdown notes, stickies, and canvas assets) into a single portable <code>.zip</code> archive. Restoring a backup always creates a <strong>new workspace</strong> so your existing files are never overwritten.
+        </p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={zipBackupBusy}
+            onClick={async () => {
+              setZipBackupBusy(true)
+              setZipBackupMessage(null)
+              try {
+                const { save } = await import('@tauri-apps/plugin-dialog')
+                const safeName = (activeProfile?.name || 'Phour').replace(/[^a-zA-Z0-9_-]+/g, '-')
+                const dateStamp = new Date().toISOString().slice(0, 10)
+                const dest = await save({
+                  title: 'Export Phour Vault Backup (.zip)',
+                  defaultPath: `Phour-${safeName}-${dateStamp}.zip`,
+                  filters: [{ name: 'Phour Vault Backup (.zip)', extensions: ['zip'] }],
+                })
+                if (!dest) return
+                const res = await phourApi.exportVaultBackupZip(dest)
+                const kb = Math.max(1, Math.round(res.totalBytes / 1024))
+                setZipBackupMessage(`Exported ${res.fileCount} files (${kb} KB) to ${res.zipPath}`)
+              } catch (err) {
+                setZipBackupMessage(err instanceof Error ? err.message : String(err))
+              } finally {
+                setZipBackupBusy(false)
+              }
+            }}
+          >
+            <Download size={13} />
+            <span>{zipBackupBusy ? 'Working…' : 'Export Vault .zip'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={zipBackupBusy}
+            onClick={async () => {
+              setZipBackupBusy(true)
+              setZipBackupMessage(null)
+              try {
+                const { open } = await import('@tauri-apps/plugin-dialog')
+                const selected = await open({
+                  title: 'Restore Phour Vault Backup (.zip)',
+                  multiple: false,
+                  filters: [{ name: 'Phour Vault Backup (.zip)', extensions: ['zip'] }],
+                })
+                if (!selected || Array.isArray(selected)) return
+                const restored = await phourApi.restoreVaultBackupZip(selected)
+                onVaultRestored?.()
+                setZipBackupMessage(`Restored backup into new workspace "${restored.name}" (${restored.vaultPath})`)
+              } catch (err) {
+                setZipBackupMessage(err instanceof Error ? err.message : String(err))
+              } finally {
+                setZipBackupBusy(false)
+              }
+            }}
+          >
+            <Upload size={13} />
+            <span>Restore .zip into New Workspace</span>
+          </button>
+        </div>
+        {zipBackupMessage && (
+          <div style={{ fontSize: 12, color: 'var(--text-secondary)', wordBreak: 'break-word' }}>
+            {zipBackupMessage}
           </div>
         )}
       </section>

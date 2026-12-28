@@ -1,5 +1,11 @@
 import { computeStreak, safeId } from './store'
-import type { MobileAppState, MobileHabit, MobileNote, MobileTask } from '../types'
+import type {
+  MobileAppState,
+  MobileFocusSession,
+  MobileHabit,
+  MobileNote,
+  MobileTask,
+} from '../types'
 
 const TOKEN_KEY = 'phour_mobile_sync_token'
 
@@ -260,13 +266,17 @@ export async function syncWithDesktopLan(
   localTasks: MobileTask[],
   localHabits: MobileHabit[],
   localNotes: MobileNote[] = [],
+  localSessions: MobileFocusSession[] = [],
 ): Promise<{
   addedTasks: number
   addedHabits: number
+  updatedHabits: number
   addedNotes: number
+  addedSessions: number
   tasks: MobileTask[]
   habits: MobileHabit[]
   notes: MobileNote[]
+  sessions: MobileFocusSession[]
 }> {
   const clean = baseUrl.trim().replace(/\/$/, '')
   const cleanPin = pin.trim()
@@ -288,6 +298,7 @@ export async function syncWithDesktopLan(
       habits: localHabits.map((h) => ({
         title: h.title,
         frequency: h.frequency,
+        completedDates: h.completedDates,
       })),
       notes: localNotes
         .filter((n) => n.content.length <= 200_000)
@@ -296,6 +307,10 @@ export async function syncWithDesktopLan(
           content: n.content,
           pinned: n.pinned,
         })),
+      sessions: localSessions.map((s) => ({
+        durationSeconds: s.durationSeconds,
+        completedAt: s.completedAt,
+      })),
     }),
   })
   if (res.status === 401) {
@@ -308,7 +323,9 @@ export async function syncWithDesktopLan(
     ok?: boolean
     addedTasks?: number
     addedHabits?: number
+    updatedHabits?: number
     addedNotes?: number
+    addedSessions?: number
     tasks?: Array<{
       id?: string
       title: string
@@ -330,6 +347,12 @@ export async function syncWithDesktopLan(
       content?: string
       pinned?: boolean
       updatedAt?: string
+    }>
+    sessions?: Array<{
+      id?: string
+      duration?: number
+      startedAt?: string
+      endedAt?: string | null
     }>
   }
 
@@ -384,12 +407,24 @@ export async function syncWithDesktopLan(
     }
   })
 
+  const mergedSessions: MobileFocusSession[] = (data.sessions ?? [])
+    .filter((s) => typeof s.duration === 'number' && s.duration > 0)
+    .map((s) => ({
+      id: s.id || safeId(),
+      workspaceId: localWorkspaceId,
+      durationSeconds: s.duration ?? 0,
+      completedAt: s.endedAt || s.startedAt || now,
+    }))
+
   return {
     addedTasks: data.addedTasks ?? 0,
     addedHabits: data.addedHabits ?? 0,
+    updatedHabits: data.updatedHabits ?? 0,
     addedNotes: data.addedNotes ?? 0,
+    addedSessions: data.addedSessions ?? 0,
     tasks: mergedTasks,
     habits: mergedHabits,
     notes: mergedNotes,
+    sessions: mergedSessions,
   }
 }

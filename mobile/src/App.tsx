@@ -180,6 +180,22 @@ export function App() {
     return new URLSearchParams(window.location.search).get('bare') === '1'
   }, [])
 
+  // Support ?lanPair=phour-lan://... deep link from QR scan or shared link
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const rawPair = new URLSearchParams(window.location.search).get('lanPair')
+    if (!rawPair) return
+    const parsed = parseLanPairingUri(rawPair)
+    if (parsed) {
+      setLanUrl(parsed.url)
+      if (parsed.pin) setLanPin(parsed.pin)
+      saveLanConfig(parsed)
+      setTab('settings')
+      setLanStatus(`Loaded Wi-Fi pairing from link (${parsed.url}). Tap Sync Now!`)
+      showToast('Desktop Wi-Fi pairing loaded')
+    }
+  }, [showToast])
+
   const activeWs = useMemo(
     () => state.workspaces.find((w) => w.id === state.activeWorkspaceId) ?? state.workspaces[0],
     [state.workspaces, state.activeWorkspaceId],
@@ -490,7 +506,7 @@ export function App() {
     setLanStatus(null)
     try {
       saveLanConfig({ url: lanUrl, pin: lanPin })
-      const result = await syncWithDesktopLan(lanUrl, lanPin, wsId, wsTasks, wsHabits, wsNotes)
+      const result = await syncWithDesktopLan(lanUrl, lanPin, wsId, wsTasks, wsHabits, wsNotes, wsSessions)
       setState((s) => ({
         ...s,
         tasks: [...s.tasks.filter((t) => t.workspaceId !== wsId), ...result.tasks],
@@ -498,10 +514,13 @@ export function App() {
         notes: result.notes.length
           ? [...s.notes.filter((n) => n.workspaceId !== wsId), ...result.notes]
           : s.notes,
+        sessions: result.sessions.length
+          ? [...s.sessions.filter((f) => f.workspaceId !== wsId), ...result.sessions]
+          : s.sessions,
         lastSyncedAt: new Date().toISOString(),
       }))
       setLanStatus(
-        `Synced over Wi-Fi! Sent ${result.addedTasks} tasks, ${result.addedHabits} habits, ${result.addedNotes} notes; now ${result.tasks.length} tasks, ${result.habits.length} habits & ${result.notes.length} notes.`,
+        `Synced over Wi-Fi! Sent ${result.addedTasks} tasks, ${result.addedHabits} habits, ${result.addedNotes} notes, ${result.addedSessions} focus blocks; now ${result.tasks.length} tasks, ${result.habits.length} habits & ${result.notes.length} notes.`,
       )
       showToast('Synced with Phour Desktop over Wi-Fi')
     } catch (err) {

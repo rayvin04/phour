@@ -1,4 +1,4 @@
-use crate::models::{CreateHabitInput, CreateNoteInput, CreateTaskInput};
+use crate::models::{CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput};
 use crate::storage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -322,24 +322,81 @@ fn handle_connection(
         }
 
         let mut added_habits = 0usize;
+        let mut updated_habits = 0usize;
         if let Some(arr) = body.get("habits").and_then(|v| v.as_array()) {
             for item in arr {
                 let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
                 if title.is_empty() {
                     continue;
                 }
-                let already = existing_habits
+                let incoming_dates: Vec<String> = item
+                    .get("completedDates")
+                    .and_then(|v| v.as_array())
+                    .map(|dates| {
+                        dates
+                            .iter()
+                            .filter_map(|d| d.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                if let Some(existing) = existing_habits
                     .iter()
-                    .any(|h| h.title.eq_ignore_ascii_case(title));
+                    .find(|h| h.title.eq_ignore_ascii_case(title))
+                {
+                    if storage::merge_habit_dates(&conn, &existing.id, &incoming_dates)
+                        .unwrap_or(false)
+                    {
+                        updated_habits += 1;
+                    }
+                } else if let Ok(created) = storage::create_habit(
+                    &conn,
+                    CreateHabitInput {
+                        title: title.to_string(),
+                        frequency: item
+                            .get("frequency")
+                            .and_then(|v| v.as_str())
+                            .map(String::from),
+                    },
+                ) {
+                    let _ = storage::merge_habit_dates(&conn, &created.id, &incoming_dates);
+                    added_habits += 1;
+                }
+            }
+        }
+
+        let mut added_sessions = 0usize;
+        if let Some(arr) = body.get("sessions").and_then(|v| v.as_array()) {
+            let existing_sessions = storage::list_focus_sessions(&conn).unwrap_or_default();
+            for item in arr {
+                let duration = item
+                    .get("durationSeconds")
+                    .or_else(|| item.get("duration"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let completed_at = item
+                    .get("completedAt")
+                    .or_else(|| item.get("endedAt"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if duration <= 0 || completed_at.is_empty() {
+                    continue;
+                }
+                let already = existing_sessions.iter().any(|s| {
+                    s.ended_at.as_deref() == Some(completed_at) || s.started_at == completed_at
+                });
                 if !already {
-                    let _ = storage::create_habit(
+                    let _ = storage::create_focus_session(
                         &conn,
-                        CreateHabitInput {
-                            title: title.to_string(),
-                            frequency: item.get("frequency").and_then(|v| v.as_str()).map(String::from),
+                        CreateFocusSessionInput {
+                            duration,
+                            completed: true,
+                            started_at: completed_at.to_string(),
+                            ended_at: Some(completed_at.to_string()),
                         },
                     );
-                    added_habits += 1;
+                    added_sessions += 1;
                 }
             }
         }
@@ -375,7 +432,7 @@ fn handle_connection(
             }
         }
 
-        if (added_tasks > 0 || added_habits > 0 || added_notes > 0) && app.is_some() {
+        if (added_tasks > 0 || added_habits > 0 || updated_habits > 0 || added_notes > 0 || added_sessions > 0) && app.is_some() {
             if let Some(handle) = app {
                 crate::widgets::broadcast_data_change(handle, "all");
             }
@@ -384,6 +441,7 @@ fn handle_connection(
         let tasks = storage::list_tasks(&conn).unwrap_or_default();
         let habits = storage::list_habits(&conn).unwrap_or_default();
         let notes = storage::list_notes(&conn, vault_path).unwrap_or_default();
+        let sessions = storage::list_focus_sessions(&conn).unwrap_or_default();
         write_json_response(
             &mut stream,
             "200 OK",
@@ -391,10 +449,13 @@ fn handle_connection(
                 "ok": true,
                 "addedTasks": added_tasks,
                 "addedHabits": added_habits,
+                "updatedHabits": updated_habits,
                 "addedNotes": added_notes,
+                "addedSessions": added_sessions,
                 "tasks": tasks,
                 "habits": habits,
                 "notes": notes,
+                "sessions": sessions,
             }),
         );
         return;
@@ -455,12 +516,13 @@ mod tests {
             assert!(resp.contains("\"tasks\""));
         }
 
-        // 4. POST /api/lan-sync/merge merges tasks, habits, and notes into the vault
+        // 4. POST /api/lan-sync/merge merges tasks, habits (+ dates), sessions, and notes into the vault
         {
             let payload = serde_json::to_string(&json!({
                 "tasks": [{ "title": "Mobile LAN Task", "priority": "high" }],
-                "habits": [{ "title": "Evening Walk", "frequency": "daily" }],
-                "notes": [{ "title": "Phone Idea", "content": "# Captured offline", "pinned": true }]
+                "habits": [{ "title": "Evening Walk", "frequency": "daily", "completedDates": ["2026-12-28"] }],
+                "notes": [{ "title": "Phone Idea", "content": "# Captured offline", "pinned": true }],
+                "sessions": [{ "durationSeconds": 1500, "completedAt": "2026-12-28T10:00:00Z" }]
             }))
             .unwrap();
             let mut s = TcpStream::connect(&addr).expect("connect merge");
@@ -477,6 +539,8 @@ mod tests {
             assert!(resp.contains("\"addedTasks\":1"));
             assert!(resp.contains("\"addedHabits\":1"));
             assert!(resp.contains("\"addedNotes\":1"));
+            assert!(resp.contains("\"addedSessions\":1"));
+            assert!(resp.contains("2026-12-28"));
             assert!(resp.contains("Phone Idea"));
         }
 

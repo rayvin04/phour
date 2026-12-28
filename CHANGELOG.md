@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.2.0] — Instant Offline QR Wi-Fi Sync, Habit/Session Union Merge & 1-Click Vault .zip Backup
+- **Offline SVG QR Code for Zero-Cloud Wi-Fi Sync (`Settings → Local Wi-Fi Sync`):** Renders a 100%-offline scannable QR code for `phour-lan://pair?...` right in Desktop Settings, paired with `?lanPair=` deep-link auto-fill in Phour Mobile.
+- **Habit Check-In Union Merge & Bidirectional Focus Sessions over Wi-Fi (`lan_sync.rs` + Phour Mobile):** Checking off a habit on your phone now set-unions `completedDates` with Desktop without ever overwriting PC check-ins, and Focus sessions sync bidirectionally so 14-day Calm Analytics stays identical on both devices.
+- **1-Click Full Vault `.zip` Backup & Safe Restore (`Settings → Full Vault .zip Backup`):** Runs a clean SQLite WAL checkpoint and exports `phour.db`, Markdown notes, stickies, and canvas assets into a single portable `.zip`. Restoring a `.zip` always creates a **new workspace** (with zip-slip & executable filtering) so existing files are never overwritten.
+
 ## [2.1.0] — Full Bidirectional Wi-Fi LAN Sync (Tasks, Habits & Vault Notes) + Updated Shortcuts Guide
 - **Bidirectional Zero-Cloud Wi-Fi Sync for Vault Notes (`lan_sync.rs` + Phour Mobile):** `POST /api/lan-sync/merge` now merges **Markdown Vault Notes** alongside Tasks and Habits (storing new phone notes cleanly into your Desktop vault's `Mobile/` folder and returning Desktop vault notes to Phour Mobile while preserving local pinned states).
 - **Updated Keyboard Shortcuts Reference (`?`):** Added Spatial Canvas Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), `Shift+Click` Multi-Select, and Files Explorer 2.0 Quick Look (`Space`, `↑/↓`, `Enter`, `Backspace`) shortcuts.

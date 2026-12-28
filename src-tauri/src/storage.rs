@@ -3,7 +3,7 @@ use crate::models::{
     CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, FocusSession,
     Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState, StickyWindowState, Subtask,
     SyncLink, Task, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
-    UpdateTaskInput, VaultImportSummary,
+    UpdateTaskInput, VaultBackupResult, VaultImportSummary,
 };
 use chrono::{Local, NaiveDate, Utc};
 use directories::UserDirs;
@@ -866,6 +866,46 @@ pub fn create_habit(conn: &Connection, input: CreateHabitInput) -> Result<Habit,
         created_at: now.clone(),
         updated_at: now,
     })
+}
+
+pub fn merge_habit_dates(
+    conn: &Connection,
+    id: &str,
+    incoming_dates: &[String],
+) -> Result<bool, String> {
+    if incoming_dates.is_empty() {
+        return Ok(false);
+    }
+    let mut habit = list_habits(conn)?
+        .into_iter()
+        .find(|h| h.id == id)
+        .ok_or_else(|| "Habit not found".to_string())?;
+
+    let before_len = habit.completed_dates.len();
+    for raw in incoming_dates {
+        let trimmed = raw.trim();
+        if trimmed.len() == 10 && !habit.completed_dates.iter().any(|d| d == trimmed) {
+            habit.completed_dates.push(trimmed.to_string());
+        }
+    }
+    if habit.completed_dates.len() == before_len {
+        return Ok(false);
+    }
+
+    habit.completed_dates.sort();
+    habit.completed_dates.dedup();
+    habit.streak = compute_streak(&habit.completed_dates);
+    habit.updated_at = now_iso();
+    let dates_json =
+        serde_json::to_string(&habit.completed_dates).unwrap_or_else(|_| "[]".to_string());
+
+    conn.execute(
+        "UPDATE habits SET streak = ?2, completed_dates_json = ?3, updated_at = ?4 WHERE id = ?1",
+        params![habit.id, habit.streak, dates_json, habit.updated_at],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(true)
 }
 
 pub fn toggle_habit_date(conn: &Connection, id: &str, date_iso: &str) -> Result<Habit, String> {
@@ -2922,6 +2962,199 @@ fn build_excerpt(content: &str) -> String {
     }
 }
 
+// ---------------------------------------------------------------------------
+// 1-Click Full Vault .zip Backup & Safe Restore (v2.2.0)
+// ---------------------------------------------------------------------------
+
+fn add_vault_dir_to_backup_zip<W: std::io::Write + std::io::Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    base_dir: &Path,
+    dir: &Path,
+    options: zip::write::SimpleFileOptions,
+    file_count: &mut usize,
+    total_bytes: &mut u64,
+) -> Result<(), String> {
+    use std::io::Write;
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str == ".trash" || name_str.ends_with("-wal") || name_str.ends_with("-shm") {
+            continue;
+        }
+        if path.is_dir() {
+            add_vault_dir_to_backup_zip(zip, base_dir, &path, options, file_count, total_bytes)?;
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(base_dir)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let data = fs::read(&path).map_err(|e| format!("Failed reading {}: {}", rel, e))?;
+            zip.start_file(&rel, options).map_err(|e| e.to_string())?;
+            zip.write_all(&data).map_err(|e| e.to_string())?;
+            *file_count += 1;
+            *total_bytes += data.len() as u64;
+        }
+    }
+    Ok(())
+}
+
+pub fn export_vault_backup_zip(
+    vault_path: &Path,
+    dest_zip: &Path,
+) -> Result<VaultBackupResult, String> {
+    use std::io::Write;
+    if let Ok(conn) = open_profile_db(vault_path) {
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+
+    if let Some(parent) = dest_zip.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let file = fs::File::create(dest_zip)
+        .map_err(|e| format!("Could not create backup archive: {}", e))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let mut file_count = 0usize;
+    let mut total_bytes = 0u64;
+
+    let db_path = vault_path.join("phour.db");
+    if db_path.is_file() {
+        let data = fs::read(&db_path).map_err(|e| format!("Failed reading phour.db: {}", e))?;
+        zip.start_file("phour.db", options).map_err(|e| e.to_string())?;
+        zip.write_all(&data).map_err(|e| e.to_string())?;
+        file_count += 1;
+        total_bytes += data.len() as u64;
+    }
+
+    for sub in ["notes", "stickies", "canvas_assets", ".phour"] {
+        let dir = vault_path.join(sub);
+        if dir.is_dir() {
+            add_vault_dir_to_backup_zip(&mut zip, vault_path, &dir, options, &mut file_count, &mut total_bytes)?;
+        }
+    }
+
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(VaultBackupResult {
+        zip_path: dest_zip.to_string_lossy().to_string(),
+        file_count,
+        total_bytes,
+    })
+}
+
+pub fn restore_vault_backup_zip(
+    state: &mut ProfilesState,
+    zip_path: &Path,
+    workspace_name: Option<String>,
+) -> Result<Profile, String> {
+    if !zip_path.is_file() {
+        return Err("Backup .zip file does not exist.".to_string());
+    }
+    let file = fs::File::open(zip_path).map_err(|e| format!("Could not open backup .zip: {}", e))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| format!("Not a valid Phour backup .zip archive: {}", e))?;
+
+    if archive.is_empty() || archive.len() > 5000 {
+        return Err("Backup archive is empty or exceeds the 5,000-file safety limit.".to_string());
+    }
+
+    let mut has_phour_content = false;
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            if let Some(enclosed) = entry.enclosed_name() {
+                let s = enclosed.to_string_lossy().replace('\\', "/");
+                if s == "phour.db" || s == ".phour/phour.db" || s.starts_with("notes/") {
+                    has_phour_content = true;
+                    break;
+                }
+            }
+        }
+    }
+    if !has_phour_content {
+        return Err("This .zip does not appear to be a Phour vault backup (missing phour.db or notes/).".to_string());
+    }
+
+    let raw_name = workspace_name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            zip_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(|s| format!("Restored {}", s))
+                .unwrap_or_else(|| "Restored Vault".to_string())
+        });
+
+    let safe_slug = sanitize_filename(&raw_name);
+    let root = default_phour_root();
+    let mut dest_vault = root.join(&safe_slug);
+    let mut counter = 2usize;
+    while dest_vault.exists() {
+        dest_vault = root.join(format!("{} {}", safe_slug, counter));
+        counter += 1;
+    }
+    fs::create_dir_all(&dest_vault).map_err(|e| e.to_string())?;
+
+    let mut extracted_bytes: u64 = 0;
+    const MAX_TOTAL_BYTES: u64 = 500 * 1024 * 1024;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+            continue;
+        };
+        if entry.is_dir() {
+            let _ = fs::create_dir_all(dest_vault.join(&rel));
+            continue;
+        }
+        let ext = rel
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if matches!(ext.as_str(), "exe" | "bat" | "cmd" | "ps1" | "msi" | "dll" | "vbs") {
+            continue;
+        }
+        extracted_bytes = extracted_bytes.saturating_add(entry.size());
+        if extracted_bytes > MAX_TOTAL_BYTES {
+            let _ = fs::remove_dir_all(&dest_vault);
+            return Err("Backup archive exceeds 500 MB safety limit.".to_string());
+        }
+        let out_path = dest_vault.join(&rel);
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut out_file = fs::File::create(&out_path).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut out_file).map_err(|e| e.to_string())?;
+    }
+
+    // Ensure DB opens cleanly and notes index matches extracted files
+    let conn = open_profile_db(&dest_vault)?;
+    let _ = sync_vault_files_to_index(&conn, &dest_vault);
+
+    let profile = Profile {
+        id: Uuid::new_v4().to_string(),
+        name: raw_name,
+        vault_path: dest_vault.to_string_lossy().to_string(),
+        accent_id: "violet".to_string(),
+        created_at: now_iso(),
+        cover_preset: Some("aurora".to_string()),
+        cover_color: None,
+        cover_image_path: None,
+        icon_preset: Some("spark".to_string()),
+    };
+    state.profiles.push(profile.clone());
+    state.active_profile_id = profile.id.clone();
+    save_profiles_state(state)?;
+    Ok(profile)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3263,5 +3496,44 @@ mod tests {
 
         let _ = fs::remove_dir_all(&vault);
         let _ = fs::remove_dir_all(&src);
+    }
+
+    #[test]
+    fn vault_zip_backup_exports_db_and_notes_cleanly() {
+        let vault = temp_vault("backup-src");
+        let conn = open_profile_db(&vault).expect("open db");
+        let _ = create_note(
+            &conn,
+            &vault,
+            CreateNoteInput {
+                title: "Backup Test Note".to_string(),
+                content: Some("# Hello Backup".to_string()),
+                extension: Some("md".to_string()),
+                color: None,
+                folder: None,
+                pinned: Some(true),
+                is_sticky: Some(false),
+            },
+        )
+        .expect("create note");
+
+        let zip_path = std::env::temp_dir().join(format!("phour-backup-{}.zip", Uuid::new_v4()));
+        let summary = export_vault_backup_zip(&vault, &zip_path).expect("export zip");
+        assert!(summary.file_count >= 2);
+        assert!(summary.total_bytes > 0);
+        assert!(zip_path.is_file());
+
+        // Verify archive contains both phour.db and the Markdown note
+        let f = fs::File::open(&zip_path).expect("open zip");
+        let mut archive = zip::ZipArchive::new(f).expect("parse zip");
+        let mut names = Vec::new();
+        for i in 0..archive.len() {
+            names.push(archive.by_index(i).unwrap().name().to_string());
+        }
+        assert!(names.iter().any(|n| n.ends_with("phour.db")));
+        assert!(names.iter().any(|n| n.contains("Backup Test Note.md")));
+
+        let _ = fs::remove_file(&zip_path);
+        let _ = fs::remove_dir_all(&vault);
     }
 }
