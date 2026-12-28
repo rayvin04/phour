@@ -157,6 +157,39 @@ export interface FsEntry {
   readableDocx: boolean
 }
 
+export interface ZipEntryItem {
+  name: string
+  innerPath: string
+  isDir: boolean
+  extension: string
+  size: number
+  compressedSize: number
+}
+
+export interface TextPreviewResult {
+  text: string
+  encoding: string
+  truncated: boolean
+  totalBytes: number
+}
+
+export interface DiskUsageItem {
+  name: string
+  path: string
+  isDir: boolean
+  size: number
+  fileCount: number
+}
+
+export interface DiskUsageReport {
+  rootPath: string
+  totalBytes: number
+  totalFiles: number
+  totalDirs: number
+  truncated: boolean
+  items: DiskUsageItem[]
+}
+
 export interface DocxBlock {
   kind: 'h1' | 'h2' | 'h3' | 'list' | 'paragraph'
   text: string

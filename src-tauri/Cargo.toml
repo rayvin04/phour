@@ -1,6 +1,6 @@
 [package]
 name = "phour"
-version = "1.6.0"
+version = "1.7.0"
 default-run = "phour"
 description = "Local-first, open-source desktop productivity workspace"
 authors = ["Rayvin Gianan"]
@@ -40,3 +40,11 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.36"
 keyring = { version = "3", features = ["windows-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"
+strip = true
+debug = false

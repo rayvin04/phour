@@ -11,7 +11,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
+
+static MIGRATED_DBS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
 pub fn now_iso() -> String {
     Utc::now().to_rfc3339()
@@ -120,12 +123,30 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
     let meta_dir = vault_path.join(".phour");
     fs::create_dir_all(&meta_dir).map_err(|e| format!("Failed creating .phour folder: {}", e))?;
     let db_path = meta_dir.join("phour.db");
-    let conn = Connection::open(db_path).map_err(|e| format!("Failed opening SQLite DB: {}", e))?;
+    let conn = Connection::open(&db_path).map_err(|e| format!("Failed opening SQLite DB: {}", e))?;
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        PRAGMA busy_timeout = 5000;
+        PRAGMA temp_store = MEMORY;
+        PRAGMA cache_size = -16000;
         PRAGMA foreign_keys = ON;
+        ",
+    )
+    .map_err(|e| format!("Failed configuring SQLite pragmas: {}", e))?;
 
+    let cache = MIGRATED_DBS.get_or_init(|| Mutex::new(HashSet::new()));
+    let already_migrated = cache
+        .lock()
+        .map(|g| g.contains(&db_path))
+        .unwrap_or(false);
+    if already_migrated {
+        return Ok(conn);
+    }
+
+    conn.execute_batch(
+        "
         CREATE TABLE IF NOT EXISTS tasks (
             id TEXT PRIMARY KEY,
             remote_id TEXT,
@@ -267,6 +288,18 @@ pub fn open_profile_db(vault_path: &Path) -> Result<Connection, String> {
     let _ = conn.execute("ALTER TABLE canvas_cards ADD COLUMN linked_note_id TEXT", []);
     let _ = conn.execute("ALTER TABLE tasks ADD COLUMN recurrence TEXT", []);
     let _ = conn.execute("ALTER TABLE tasks ADD COLUMN linked_note_id TEXT", []);
+    let _ = conn.execute_batch(
+        "
+        CREATE INDEX IF NOT EXISTS idx_tasks_deleted_updated ON tasks(deleted_at, completed, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_notes_deleted_pinned ON notes_index(deleted_at, pinned, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_subtasks_task_order ON subtasks(task_id, sort_order);
+        CREATE INDEX IF NOT EXISTS idx_canvas_edges_from ON canvas_edges(from_card_id);
+        CREATE INDEX IF NOT EXISTS idx_canvas_edges_to ON canvas_edges(to_card_id);
+        ",
+    );
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(db_path);
+    }
     Ok(conn)
 }
 

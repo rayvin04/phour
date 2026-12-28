@@ -9,10 +9,11 @@ mod widgets;
 
 use models::{
     AppSettings, CanvasCard, CanvasEdge, CreateCanvasCardInput, CreateCanvasEdgeInput,
-    CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, DocxDocument,
-    FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile, ProfilesState,
-    RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task, TrashedNote,
-    UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput, UpdateTaskInput,
+    CreateFocusSessionInput, CreateHabitInput, CreateNoteInput, CreateTaskInput, DiskUsageReport,
+    DocxDocument, FocusSession, FsEntry, Habit, MountedFolder, NoteItem, OpenedFile, Profile,
+    ProfilesState, RemoteWorkspace, StickyWindowState, Subtask, SyncDiffSummary, SyncLink, Task,
+    TextPreviewResult, TrashedNote, UpdateCanvasCardInput, UpdateCanvasEdgeInput, UpdateNoteInput,
+    UpdateTaskInput, ZipEntryItem,
 };
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -559,8 +560,10 @@ fn delete_note(app: AppHandle, state: State<AppState>, id: String) -> Result<(),
 }
 
 #[tauri::command]
-fn read_docx(file_path: String) -> Result<DocxDocument, String> {
-    docx_reader::read_docx_file(&file_path)
+async fn read_docx(file_path: String) -> Result<DocxDocument, String> {
+    tauri::async_runtime::spawn_blocking(move || docx_reader::read_docx_file(&file_path))
+        .await
+        .map_err(|e| format!("DOCX worker failed: {}", e))?
 }
 
 #[tauri::command]
@@ -630,22 +633,9 @@ fn unmount_folder(app: AppHandle, state: State<AppState>, id: String) -> Result<
     Ok(())
 }
 
-#[tauri::command]
-fn list_directory(dir_path: String) -> Result<Vec<FsEntry>, String> {
-    files_explorer::list_directory(&dir_path)
-}
-
-#[tauri::command]
-fn read_external_text_file(file_path: String) -> Result<String, String> {
-    files_explorer::read_text_file(&file_path)
-}
-
-#[tauri::command]
-fn write_external_text_file(
-    state: State<AppState>,
-    file_path: String,
-    content: String,
-) -> Result<(), String> {
+fn collect_allowed_roots_and_files(
+    state: &State<AppState>,
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
     let (mut allowed_roots, active_vault) = {
         let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
         let roots: Vec<PathBuf> = guard
@@ -664,12 +654,206 @@ fn write_external_text_file(
         .into_iter()
         .map(|f| PathBuf::from(f.path))
         .collect();
+    Ok((allowed_roots, allowed_files))
+}
+
+#[tauri::command]
+async fn list_directory(dir_path: String) -> Result<Vec<FsEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || files_explorer::list_directory(&dir_path))
+        .await
+        .map_err(|e| format!("Directory worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn search_directory_recursive(
+    root_dir: String,
+    query: String,
+    max_results: Option<usize>,
+) -> Result<Vec<FsEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::search_directory_recursive(&root_dir, &query, max_results)
+    })
+    .await
+    .map_err(|e| format!("Search worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn read_external_text_file(file_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || files_explorer::read_text_file(&file_path))
+        .await
+        .map_err(|e| format!("Text reader worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn read_text_file_smart(file_path: String) -> Result<TextPreviewResult, String> {
+    tauri::async_runtime::spawn_blocking(move || files_explorer::read_text_file_smart(&file_path))
+        .await
+        .map_err(|e| format!("Smart text reader worker failed: {}", e))?
+}
+
+#[tauri::command]
+fn write_external_text_file(
+    state: State<AppState>,
+    file_path: String,
+    content: String,
+) -> Result<(), String> {
+    let (allowed_roots, allowed_files) = collect_allowed_roots_and_files(&state)?;
     files_explorer::write_text_file(&file_path, &content, &allowed_roots, &allowed_files)
 }
 
 #[tauri::command]
-fn read_file_data_url(file_path: String) -> Result<String, String> {
-    files_explorer::read_file_data_url(&file_path)
+async fn read_file_data_url(file_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || files_explorer::read_file_data_url(&file_path))
+        .await
+        .map_err(|e| format!("Media reader worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn list_zip_entries(
+    zip_path: String,
+    inner_prefix: String,
+) -> Result<Vec<ZipEntryItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::list_zip_entries(&zip_path, &inner_prefix)
+    })
+    .await
+    .map_err(|e| format!("ZIP listing worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn read_zip_entry_text(
+    zip_path: String,
+    inner_path: String,
+) -> Result<TextPreviewResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::read_zip_entry_text(&zip_path, &inner_path)
+    })
+    .await
+    .map_err(|e| format!("ZIP text worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn read_zip_entry_data_url(zip_path: String, inner_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::read_zip_entry_data_url(&zip_path, &inner_path)
+    })
+    .await
+    .map_err(|e| format!("ZIP media worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn extract_zip_archive(
+    state: State<'_, AppState>,
+    zip_path: String,
+    dest_dir: Option<String>,
+) -> Result<String, String> {
+    let (allowed_roots, _) = collect_allowed_roots_and_files(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::extract_zip_archive(&zip_path, dest_dir.as_deref(), &allowed_roots)
+    })
+    .await
+    .map_err(|e| format!("ZIP extraction worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn create_folder_in_dir(
+    state: State<'_, AppState>,
+    parent_dir: String,
+    folder_name: String,
+) -> Result<FsEntry, String> {
+    let (allowed_roots, _) = collect_allowed_roots_and_files(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::create_folder_in_dir(&parent_dir, &folder_name, &allowed_roots)
+    })
+    .await
+    .map_err(|e| format!("Create folder worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn rename_entry_safe(
+    state: State<'_, AppState>,
+    target_path: String,
+    new_name: String,
+) -> Result<FsEntry, String> {
+    let (allowed_roots, _) = collect_allowed_roots_and_files(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::rename_entry_safe(&target_path, &new_name, &allowed_roots)
+    })
+    .await
+    .map_err(|e| format!("Rename worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn duplicate_entry_safe(
+    state: State<'_, AppState>,
+    target_path: String,
+) -> Result<FsEntry, String> {
+    let (allowed_roots, _) = collect_allowed_roots_and_files(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::duplicate_entry_safe(&target_path, &allowed_roots)
+    })
+    .await
+    .map_err(|e| format!("Duplicate worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn transfer_entry_safe(
+    state: State<'_, AppState>,
+    source_path: String,
+    dest_dir: String,
+    move_item: bool,
+) -> Result<FsEntry, String> {
+    let (allowed_roots, _) = collect_allowed_roots_and_files(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        files_explorer::transfer_entry_safe(&source_path, &dest_dir, move_item, &allowed_roots)
+    })
+    .await
+    .map_err(|e| format!("Transfer worker failed: {}", e))?
+}
+
+#[tauri::command]
+async fn scan_folder_disk_usage(dir_path: String) -> Result<DiskUsageReport, String> {
+    tauri::async_runtime::spawn_blocking(move || files_explorer::scan_folder_disk_usage(&dir_path))
+        .await
+        .map_err(|e| format!("Disk usage worker failed: {}", e))?
+}
+
+#[tauri::command]
+fn import_text_file_as_note(
+    app: AppHandle,
+    state: State<AppState>,
+    file_path: String,
+) -> Result<NoteItem, String> {
+    let preview = files_explorer::read_text_file_smart(&file_path)?;
+    let path = std::path::Path::new(&file_path);
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Imported note")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_else(|| "md".to_string());
+    let note_ext = if ext == "txt" { "txt" } else { "md" };
+    let vault = active_vault_path(&state)?;
+    let conn = storage::open_profile_db(&vault)?;
+    let note = storage::create_note(
+        &conn,
+        &vault,
+        CreateNoteInput {
+            title,
+            content: Some(preview.text),
+            extension: Some(note_ext.to_string()),
+            color: Some("default".to_string()),
+            folder: Some("Imports".to_string()),
+            pinned: Some(false),
+            is_sticky: Some(false),
+        },
+    )?;
+    widgets::broadcast_data_change(&app, "notes");
+    Ok(note)
 }
 
 #[tauri::command]
@@ -1317,9 +1501,21 @@ pub fn run() {
             mount_folder,
             unmount_folder,
             list_directory,
+            search_directory_recursive,
             read_external_text_file,
+            read_text_file_smart,
             write_external_text_file,
             read_file_data_url,
+            list_zip_entries,
+            read_zip_entry_text,
+            read_zip_entry_data_url,
+            extract_zip_archive,
+            create_folder_in_dir,
+            rename_entry_safe,
+            duplicate_entry_safe,
+            transfer_entry_safe,
+            scan_folder_disk_usage,
+            import_text_file_as_note,
             list_subtasks,
             create_subtask,
             toggle_subtask,

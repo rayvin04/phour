@@ -242,6 +242,47 @@ pub struct FsEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ZipEntryItem {
+    pub name: String,
+    pub inner_path: String,
+    pub is_dir: bool,
+    pub extension: String,
+    pub size: u64,
+    pub compressed_size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextPreviewResult {
+    pub text: String,
+    pub encoding: String,
+    pub truncated: bool,
+    pub total_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskUsageItem {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub file_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskUsageReport {
+    pub root_path: String,
+    pub total_bytes: u64,
+    pub total_files: u64,
+    pub total_dirs: u64,
+    pub truncated: bool,
+    pub items: Vec<DiskUsageItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DocxBlock {
     pub kind: String, // "h1" | "h2" | "h3" | "list" | "paragraph"
     pub text: String,

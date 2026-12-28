@@ -794,6 +794,32 @@ function MainDesktopApp({
                           setSection('notes')
                         })
                       }
+                      onSendImageToCanvas={async (filePath, title) => {
+                        await phourApi.createCanvasCard({
+                          kind: 'image',
+                          title,
+                          content: '',
+                          color: 'default',
+                          x: 96 + (canvasCards.length % 5) * 32,
+                          y: 96 + (canvasCards.length % 5) * 32,
+                          width: 312,
+                          height: 264,
+                          sourceImagePath: filePath,
+                        })
+                        setCanvasCards(await phourApi.listCanvasCards())
+                        showToast(`Added "${title}" to Spatial Canvas`)
+                        setSection('canvas')
+                      }}
+                      onCreateTaskForFile={async (fileName, filePath) => {
+                        await handleCreateTask({
+                          title: `Review ${fileName}`,
+                          description: filePath,
+                          dueDate: todayIso(),
+                          priority: 'medium',
+                        })
+                        showToast(`Created task for ${fileName}`)
+                      }}
+                      onToast={showToast}
                     />
                   )}
 

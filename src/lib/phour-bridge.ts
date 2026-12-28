@@ -10,6 +10,7 @@ import type {
   CanvasEdge,
   CanvasEdgeSide,
   CreateTaskInput,
+  DiskUsageReport,
   DocxDocument,
   FocusSession,
   FsEntry,
@@ -26,8 +27,10 @@ import type {
   SyncExecutionResult,
   SyncLink,
   Task,
+  TextPreviewResult,
   TrashedNote,
   UpdateTaskInput,
+  ZipEntryItem,
 } from '@/types/phour'
 import { todayIso } from '@/lib/theme'
 
@@ -532,9 +535,87 @@ export const phourApi = {
   async writeExternalTextFile(filePath: string, content: string): Promise<void> {
     if (isTauriRuntime()) return invoke('write_external_text_file', { filePath, content })
   },
+  async readTextFileSmart(filePath: string): Promise<TextPreviewResult> {
+    if (isTauriRuntime()) return invoke('read_text_file_smart', { filePath })
+    const text = await this.readExternalTextFile(filePath)
+    return { text, encoding: 'UTF-8', truncated: false, totalBytes: text.length }
+  },
+  async searchDirectoryRecursive(
+    rootDir: string,
+    query: string,
+    maxResults?: number,
+  ): Promise<FsEntry[]> {
+    if (isTauriRuntime()) {
+      return invoke('search_directory_recursive', {
+        rootDir,
+        query,
+        maxResults: maxResults ?? null,
+      })
+    }
+    const list = await this.listDirectory(rootDir)
+    const q = query.trim().toLowerCase()
+    return list.filter((e) => !q || e.name.toLowerCase().includes(q))
+  },
   async readFileDataUrl(filePath: string): Promise<string> {
     if (isTauriRuntime()) return invoke('read_file_data_url', { filePath })
     throw new Error('Inline binary preview requires the native Windows app.')
+  },
+  async listZipEntries(zipPath: string, innerPrefix = ''): Promise<ZipEntryItem[]> {
+    if (isTauriRuntime()) return invoke('list_zip_entries', { zipPath, innerPrefix })
+    return []
+  },
+  async readZipEntryText(zipPath: string, innerPath: string): Promise<TextPreviewResult> {
+    if (isTauriRuntime()) return invoke('read_zip_entry_text', { zipPath, innerPath })
+    return { text: '', encoding: 'UTF-8', truncated: false, totalBytes: 0 }
+  },
+  async readZipEntryDataUrl(zipPath: string, innerPath: string): Promise<string> {
+    if (isTauriRuntime()) return invoke('read_zip_entry_data_url', { zipPath, innerPath })
+    throw new Error('Archive media preview requires the native Windows app.')
+  },
+  async extractZipArchive(zipPath: string, destDir?: string): Promise<string> {
+    if (isTauriRuntime()) {
+      return invoke('extract_zip_archive', { zipPath, destDir: destDir ?? null })
+    }
+    throw new Error('Archive extraction requires the native Windows app.')
+  },
+  async createFolderInDir(parentDir: string, folderName: string): Promise<FsEntry> {
+    if (isTauriRuntime()) return invoke('create_folder_in_dir', { parentDir, folderName })
+    throw new Error('Creating folders requires the native Windows app.')
+  },
+  async renameEntrySafe(targetPath: string, newName: string): Promise<FsEntry> {
+    if (isTauriRuntime()) return invoke('rename_entry_safe', { targetPath, newName })
+    throw new Error('Renaming files requires the native Windows app.')
+  },
+  async duplicateEntrySafe(targetPath: string): Promise<FsEntry> {
+    if (isTauriRuntime()) return invoke('duplicate_entry_safe', { targetPath })
+    throw new Error('Duplicating files requires the native Windows app.')
+  },
+  async transferEntrySafe(
+    sourcePath: string,
+    destDir: string,
+    moveItem: boolean,
+  ): Promise<FsEntry> {
+    if (isTauriRuntime()) {
+      return invoke('transfer_entry_safe', { sourcePath, destDir, moveItem })
+    }
+    throw new Error('Copying/moving files requires the native Windows app.')
+  },
+  async scanFolderDiskUsage(dirPath: string): Promise<DiskUsageReport> {
+    if (isTauriRuntime()) return invoke('scan_folder_disk_usage', { dirPath })
+    return {
+      rootPath: dirPath,
+      totalBytes: 0,
+      totalFiles: 0,
+      totalDirs: 0,
+      truncated: false,
+      items: [],
+    }
+  },
+  async importTextFileAsNote(filePath: string): Promise<NoteItem> {
+    if (isTauriRuntime()) return invoke('import_text_file_as_note', { filePath })
+    const text = await this.readExternalTextFile(filePath)
+    const name = filePath.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Imported note'
+    return this.createNote({ title: name, content: text, extension: 'md', folder: 'Imports' })
   },
 
   // Subtasks
@@ -803,7 +884,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.6.0',
+      appVersion: '1.7.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',

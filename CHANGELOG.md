@@ -2,6 +2,22 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.7.0] — App-Wide Rust Performance & Files Explorer 2.0 (RustyFiles Edition)
+- **App-Wide Rust & SQLite Performance Upgrades:**
+  - Cached one-time SQLite migrations per vault + WAL tuning (`PRAGMA synchronous = NORMAL`, `busy_timeout = 5000`, `temp_store = MEMORY`, `cache_size = -16000`) and covering indexes so Tasks, Notes, Stickies, Widgets, and Quick Capture never stall each other.
+  - Moved heavy disk/archive/document IPC calls (`list_directory`, `search_directory_recursive`, `list_zip_entries`, `extract_zip_archive`, `scan_folder_disk_usage`, `read_text_file_smart`, `read_file_data_url`, `read_docx`) onto `tauri::async_runtime::spawn_blocking` so the window never freezes on large folders.
+  - Enabled optimized Rust release profile (`lto = "thin"`, `strip = true`, `panic = "abort"`, `codegen-units = 4`) for snappier execution and lean installers.
+- **Files Explorer 2.0 — Tier 1:**
+  - **Folder Tabs (`Ctrl+T` / `Ctrl+W`) & Dual-Pane Split View:** Browse multiple folders at once and copy or move files side-by-side between your Phour Vault and mounted PC folders.
+  - **Browse `.zip` Archives Like Folders:** Click straight into `.zip` files to inspect nested folders, preview `.md`/`.txt`/code/images inside without extracting, or extract safely with zip-slip protection and collision auto-renaming (`name (2).ext`).
+  - **Spacebar Quick Look, Keyboard Navigation & Dockable Preview:** Navigate with `↑ / ↓ / Enter / Backspace / F2`, toggle centered Quick Look with `Space`, step through files while previewing, and dock the inline preview **Right or Bottom**.
+  - **Smart Filter (`ext:`, `-ext:`, `kind:`, `*`) + Async Subfolder Search & Natural Sorting:** Filter with queries like `report ext:pdf,docx` or `kind:image`, search subfolders asynchronously (skipping `node_modules` & `.git`), and sort naturally (`Chapter 2` before `Chapter 10`) with ascending/descending toggle.
+  - **Smart Text Decoding & Bounded 32 MB LRU Thumbnail Cache:** Decodes UTF-8 BOM, UTF-16 LE/BE, and legacy text encodings cleanly, head-previews huge (>5 MB) log files safely, and bounds Grid/Gallery thumbnail memory.
+- **Files Explorer 2.0 — Tier 2:**
+  - **Safe File Ops:** New Folder, Rename (`F2`), Duplicate, Copy Path, and Copy/Move strictly scoped to Vault & mounted PC folders (never silently deletes user files).
+  - **1-Click "Send to Phour":** Import `.md`/`.txt`/`.docx` straight into Notes, drop images onto Spatial Canvas, or create a Task referencing any file.
+  - **Mini Storage Usage Breakdown (`Usage`):** Background Rust scan showing the largest subfolders and files with visual proportion bars.
+
 ## [1.6.0] — Spatial Canvas 2.0: Curved Connector Arrows, Live Vault Note Embeds, Group Frames & Export
 - **Curved Connector Arrows (`canvas_edges` SQLite table):** Hover any card or frame to reveal 4 directional port handles — drag from any handle to another card to draw smooth cubic Bézier arrows with arrowheads, editable midpoint labels, color swatches, and cascade cleanup when cards are deleted.
 - **Live Vault Note Embeds (`Embed note`):** Drop any local `.md` or `.txt` vault note directly onto your spatial canvas — previews stay synced with your real local files and include a 1-click jump button straight into the Notes workbench.
