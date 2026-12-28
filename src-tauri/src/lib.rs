@@ -2,6 +2,7 @@ mod ai_copilot;
 mod diagnostics;
 mod docx_reader;
 mod files_explorer;
+mod lan_sync;
 pub mod models;
 pub mod storage;
 mod sync;
@@ -357,6 +358,29 @@ async fn run_ai_copilot(
     request: ai_copilot::AiCopilotRequest,
 ) -> Result<ai_copilot::AiCopilotResponse, String> {
     ai_copilot::run_copilot(request).await
+}
+
+#[tauri::command]
+fn start_lan_sync_server(
+    app: AppHandle,
+    state: State<AppState>,
+) -> Result<lan_sync::LanSyncStatus, String> {
+    let (vault, name) = {
+        let guard = state.profiles.lock().map_err(|_| "Profile lock poisoned")?;
+        let active = storage::get_active_profile(&guard)?;
+        (PathBuf::from(active.vault_path), active.name)
+    };
+    lan_sync::start_server(Some(app), vault, name)
+}
+
+#[tauri::command]
+fn stop_lan_sync_server() -> lan_sync::LanSyncStatus {
+    lan_sync::stop_server()
+}
+
+#[tauri::command]
+fn get_lan_sync_status() -> lan_sync::LanSyncStatus {
+    lan_sync::get_status()
 }
 
 #[tauri::command]
@@ -1526,6 +1550,9 @@ pub fn run() {
             clear_ai_api_key,
             list_ollama_models,
             run_ai_copilot,
+            start_lan_sync_server,
+            stop_lan_sync_server,
+            get_lan_sync_status,
             list_trashed_notes,
             restore_trashed_note,
             export_workspace_backup_zip,

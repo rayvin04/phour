@@ -35,10 +35,18 @@ interface SearchHit {
 }
 
 export function QuickCaptureSurface() {
-  const [tab, setTab] = useState<'launcher' | 'snippets'>('launcher')
+  const [tab, setTab] = useState<'launcher' | 'snippets' | 'clipboard'>('launcher')
   const [input, setInput] = useState('')
   const [selectedIdx, setSelectedIdx] = useState(0)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [clipHistory, setClipHistory] = useState<{ id: string; text: string; savedAt: string }[]>(() => {
+    try {
+      const raw = localStorage.getItem('phour_local_clipboard_v1')
+      return raw ? (JSON.parse(raw) as { id: string; text: string; savedAt: string }[]) : []
+    } catch {
+      return []
+    }
+  })
 
   const [notes, setNotes] = useState<NoteItem[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
@@ -405,6 +413,14 @@ export function QuickCaptureSurface() {
           >
             Snippets ({snippets.length})
           </button>
+          <button
+            type="button"
+            className={tab === 'clipboard' ? 'active' : ''}
+            style={{ height: 22, padding: '0 8px', fontSize: 11 }}
+            onClick={() => setTab('clipboard')}
+          >
+            Clipboard ({clipHistory.length})
+          </button>
         </div>
 
         <button
@@ -419,7 +435,76 @@ export function QuickCaptureSurface() {
         </button>
       </header>
 
-      {tab === 'snippets' ? (
+      {tab === 'clipboard' ? (
+        <div className="capture-body" style={{ padding: '12px 14px', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              100% local opt-in clipboard ring (max 25 items · never uploaded)
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={async () => {
+                try {
+                  const text = (await navigator.clipboard.readText()).trim()
+                  if (!text) return
+                  const next = [
+                    { id: crypto.randomUUID(), text, savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
+                    ...clipHistory.filter((c) => c.text !== text),
+                  ].slice(0, 25)
+                  setClipHistory(next)
+                  localStorage.setItem('phour_local_clipboard_v1', JSON.stringify(next))
+                  setFeedback('Saved current clipboard')
+                  window.setTimeout(() => setFeedback(null), 1500)
+                } catch {
+                  setFeedback('Clipboard access unavailable')
+                  window.setTimeout(() => setFeedback(null), 1500)
+                }
+              }}
+            >
+              <Plus size={12} />
+              <span>Save Clipboard</span>
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', flex: 1 }}>
+            {clipHistory.map((clip) => (
+              <div key={clip.id} className="row-item" style={{ padding: '7px 10px' }}>
+                <button
+                  type="button"
+                  style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', padding: 0 }}
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(clip.text)
+                    flashAndHide('Copied from clipboard history')
+                  }}
+                >
+                  <div className="row-title" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {clip.text}
+                  </div>
+                  <div className="row-meta" style={{ fontSize: 10.5 }}>Saved {clip.savedAt}</div>
+                </button>
+                <button
+                  type="button"
+                  className="win-btn"
+                  style={{ width: 22, height: 22 }}
+                  aria-label="Remove clip"
+                  onClick={() => {
+                    const next = clipHistory.filter((c) => c.id !== clip.id)
+                    setClipHistory(next)
+                    localStorage.setItem('phour_local_clipboard_v1', JSON.stringify(next))
+                  }}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            ))}
+            {clipHistory.length === 0 && (
+              <div className="empty-state" style={{ padding: 20 }}>
+                Click <strong>Save Clipboard</strong> whenever you want to keep a copied snippet locally.
+              </div>
+            )}
+          </div>
+        </div>
+      ) : tab === 'snippets' ? (
         <div className="capture-body" style={{ padding: '12px 14px', gap: 10 }}>
           <form onSubmit={handleAddSnippet} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr auto', gap: 6 }}>

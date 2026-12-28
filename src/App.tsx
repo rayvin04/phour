@@ -191,6 +191,8 @@ function MainDesktopApp({
   const [focusMinutes, setFocusMinutes] = useState(25)
   const [focusSecondsLeft, setFocusSecondsLeft] = useState(25 * 60)
   const [focusRunning, setFocusRunning] = useState(false)
+  const [focusPhase, setFocusPhase] = useState<'focus' | 'break'>('focus')
+  const [focusCycleMode, setFocusCycleMode] = useState<'single' | '25-5' | '50-10'>('single')
   const [focusSoundEnabled, setFocusSoundEnabled] = useState(true)
   const [soundscapeMix, setSoundscapeMix] = useState<SoundscapeMix>(() => {
     try {
@@ -628,22 +630,68 @@ function MainDesktopApp({
         focusCompletedRef.current = true
         focusEndMsRef.current = null
         window.clearInterval(id)
-        setFocusRunning(false)
         if (focusSoundEnabled) playChime('complete')
-        const started = focusStartedAtRef.current ?? new Date().toISOString()
-        focusStartedAtRef.current = null
-        void handleCompleteFocus(focusMinutes * 60, started)
+
+        if (focusPhase === 'focus') {
+          const started = focusStartedAtRef.current ?? new Date().toISOString()
+          focusStartedAtRef.current = null
+          void handleCompleteFocus(focusMinutes * 60, started)
+
+          if (focusCycleMode !== 'single') {
+            const breakMins = focusCycleMode === '50-10' ? 10 : 5
+            setFocusPhase('break')
+            setFocusMinutes(breakMins)
+            setFocusSecondsLeft(breakMins * 60)
+            showToast(`Break started (${breakMins}m) — step away & breathe`)
+            return
+          }
+          setFocusRunning(false)
+        } else {
+          const nextFocusMins = focusCycleMode === '50-10' ? 50 : 25
+          setFocusPhase('focus')
+          setFocusMinutes(nextFocusMins)
+          setFocusSecondsLeft(nextFocusMins * 60)
+          setFocusRunning(false)
+          showToast('Break complete — ready for your next deep focus block')
+          if (notificationsEnabled) {
+            sendDesktopNotification('Phour Break Complete', 'Ready for your next focus sprint whenever you are.')
+          }
+        }
       }
     }, 250)
     return () => window.clearInterval(id)
-  }, [focusRunning, focusMinutes, focusSoundEnabled, handleCompleteFocus])
+  }, [focusRunning, focusMinutes, focusPhase, focusCycleMode, focusSoundEnabled, notificationsEnabled, handleCompleteFocus, showToast])
 
   const handleSelectFocusMinutes = useCallback((mins: number) => {
     setFocusRunning(false)
+    setFocusPhase('focus')
     setFocusMinutes(mins)
     setFocusSecondsLeft(mins * 60)
     focusStartedAtRef.current = null
   }, [])
+
+  const handleSelectCycleMode = useCallback((mode: 'single' | '25-5' | '50-10') => {
+    setFocusRunning(false)
+    setFocusPhase('focus')
+    setFocusCycleMode(mode)
+    if (mode === '25-5') {
+      setFocusMinutes(25)
+      setFocusSecondsLeft(25 * 60)
+    } else if (mode === '50-10') {
+      setFocusMinutes(50)
+      setFocusSecondsLeft(50 * 60)
+    }
+    focusStartedAtRef.current = null
+  }, [])
+
+  const handleSkipBreak = useCallback(() => {
+    const nextMins = focusCycleMode === '50-10' ? 50 : 25
+    setFocusRunning(false)
+    setFocusPhase('focus')
+    setFocusMinutes(nextMins)
+    setFocusSecondsLeft(nextMins * 60)
+    focusStartedAtRef.current = null
+  }, [focusCycleMode])
 
   const handleToggleFocusRun = useCallback(() => {
     if (!focusRunning) {
@@ -789,6 +837,8 @@ function MainDesktopApp({
                     minutes={focusMinutes}
                     secondsLeft={focusSecondsLeft}
                     running={focusRunning}
+                    phase={focusPhase}
+                    cycleMode={focusCycleMode}
                     soundEnabled={focusSoundEnabled}
                     soundscapeMix={soundscapeMix}
                     notificationsEnabled={notificationsEnabled}
@@ -798,6 +848,8 @@ function MainDesktopApp({
                     allTasks={tasks}
                     habits={habits}
                     onSelectMinutes={handleSelectFocusMinutes}
+                    onSelectCycleMode={handleSelectCycleMode}
+                    onSkipBreak={handleSkipBreak}
                     onToggleRun={handleToggleFocusRun}
                     onReset={handleResetFocus}
                     onToggleSound={() => setFocusSoundEnabled((s) => !s)}

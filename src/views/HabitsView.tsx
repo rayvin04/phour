@@ -74,8 +74,10 @@ export function HabitsView({
           onChange={(e) => setFrequency(e.target.value as Habit['frequency'])}
         >
           <option value="daily">Daily</option>
-          <option value="weekdays">Weekdays</option>
-          <option value="weekly">Weekly</option>
+          <option value="weekdays">Weekdays (5×/wk)</option>
+          <option value="5x_week">5× / week</option>
+          <option value="3x_week">3× / week</option>
+          <option value="weekly">1× / week</option>
         </select>
         <button type="submit" className="btn btn-primary">
           <Plus size={14} />
@@ -86,6 +88,22 @@ export function HabitsView({
       <div className="stack" style={{ gap: 10 }}>
         {habits.map((habit) => {
           const isExpanded = expandedId === habit.id
+          const weeklyHits = days.filter((d) => habit.completedDates.includes(d)).length
+          const weeklyTarget =
+            habit.frequency === '3x_week'
+              ? 3
+              : habit.frequency === '5x_week' || habit.frequency === 'weekdays'
+                ? 5
+                : habit.frequency === 'weekly'
+                  ? 1
+                  : 7
+          const freqLabel =
+            habit.frequency === '3x_week'
+              ? '3× / week'
+              : habit.frequency === '5x_week'
+                ? '5× / week'
+                : habit.frequency
+          const targetMet = weeklyHits >= weeklyTarget
           return (
             <div key={habit.id} className="card" style={{ padding: '14px 16px' }}>
               <div
@@ -100,7 +118,17 @@ export function HabitsView({
                 <div style={{ minWidth: 180 }}>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>{habit.title}</div>
                   <div className="row-meta" style={{ marginTop: 4 }}>
-                    <span style={{ textTransform: 'capitalize' }}>{habit.frequency}</span>
+                    <span style={{ textTransform: 'capitalize' }}>{freqLabel}</span>
+                    <span>·</span>
+                    <span
+                      className="mono"
+                      style={{
+                        color: targetMet ? 'var(--emerald)' : 'var(--text-secondary)',
+                        fontWeight: targetMet ? 600 : 400,
+                      }}
+                    >
+                      {weeklyHits}/{weeklyTarget} wk
+                    </span>
                     <span>·</span>
                     <span style={{ color: 'var(--amber)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Flame size={12} />

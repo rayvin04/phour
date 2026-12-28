@@ -21,6 +21,7 @@ import {
   Terminal,
   Trash2,
   Unlink,
+  Wifi,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -31,6 +32,7 @@ import { ACCENT_PRESETS } from '@/lib/theme'
 import type {
   AiCopilotConfig,
   AppSettings,
+  LanSyncStatus,
   Profile,
   RemoteWorkspace,
   SyncDiffSummary,
@@ -106,6 +108,14 @@ export function SettingsView({
   const [ollamaModels, setOllamaModels] = useState<string[]>([])
   const [aiMessage, setAiMessage] = useState<string | null>(null)
   const [busyOllama, setBusyOllama] = useState(false)
+  const [lanStatus, setLanStatus] = useState<LanSyncStatus>({
+    running: false,
+    url: '',
+    pin: '',
+    workspaceName: '',
+    pairingUri: '',
+  })
+  const [lanCopied, setLanCopied] = useState(false)
 
   const refreshTrash = async () => {
     const list = await phourApi.listTrashedNotes().catch(() => [])
@@ -116,6 +126,7 @@ export function SettingsView({
     void phourApi.getMcpServerInfo().then(setMcpInfo).catch(() => setMcpInfo(null))
     void phourApi.getDiagnosticsInfo().then(setDiagInfo).catch(() => setDiagInfo(null))
     void phourApi.hasAiApiKey().then(setHasAiKey).catch(() => setHasAiKey(false))
+    void phourApi.getLanSyncStatus().then(setLanStatus).catch(() => undefined)
   }, [])
 
   useEffect(() => {
@@ -1046,6 +1057,95 @@ export function SettingsView({
 
         {aiMessage && (
           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{aiMessage}</div>
+        )}
+      </section>
+
+      {/* 4d. Zero-Cloud Local Wi-Fi Sync (Desktop <-> Mobile) */}
+      <section className="card stack" style={{ gap: 12 }}>
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <h2 className="card-title">
+            <Wifi size={15} style={{ color: 'var(--cyan)' }} />
+            <span>Zero-Cloud Local Wi-Fi Sync (Desktop ↔ Mobile)</span>
+          </h2>
+          <span className="pill" style={lanStatus.running ? { color: 'var(--emerald)', borderColor: 'rgba(52,211,153,0.4)' } : undefined}>
+            {lanStatus.running ? 'Listening on LAN' : 'Off'}
+          </span>
+        </div>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+          Sync tasks, habits, focus sessions, and notes directly with <strong>Phour Mobile</strong> over your home Wi-Fi using a 6-digit pairing PIN — zero cloud servers or accounts required.
+        </p>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {lanStatus.running ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={async () => {
+                setLanStatus(await phourApi.stopLanSyncServer())
+              }}
+            >
+              Stop Wi-Fi Sync Server
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={async () => {
+                setLanStatus(await phourApi.startLanSyncServer())
+              }}
+            >
+              <Wifi size={13} />
+              <span>Start Local Wi-Fi Sync</span>
+            </button>
+          )}
+        </div>
+
+        {lanStatus.running && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: 'var(--bg-app)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  LAN Endpoint
+                </div>
+                <div className="mono" style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--cyan)', marginTop: 2 }}>
+                  {lanStatus.url}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                  6-Digit Pairing PIN
+                </div>
+                <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 16, color: 'var(--emerald)', marginTop: 2, letterSpacing: '0.08em' }}>
+                  {lanStatus.pin}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(lanStatus.pairingUri)
+                  setLanCopied(true)
+                  window.setTimeout(() => setLanCopied(false), 1800)
+                }}
+              >
+                {lanCopied ? <Check size={13} /> : <Copy size={13} />}
+                <span>{lanCopied ? 'Copied URI' : 'Copy Pairing URI'}</span>
+              </button>
+            </div>
+            <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+              {lanStatus.pairingUri}
+            </div>
+          </div>
         )}
       </section>
 

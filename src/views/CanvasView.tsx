@@ -115,6 +115,9 @@ export function CanvasView({
   const [snapToGrid, setSnapToGrid] = useState(true)
   const [pendingDelete, setPendingDelete] = useState<CanvasCard | null>(null)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([])
+  const [undoStack, setUndoStack] = useState<{ id: string; prev: RectFrame; next: RectFrame }[][]>([])
+  const [redoStack, setRedoStack] = useState<{ id: string; prev: RectFrame; next: RectFrame }[][]>([])
   const [edgeLabelDraft, setEdgeLabelDraft] = useState('')
   const [notePickerOpen, setNotePickerOpen] = useState(false)
   const [notePickerQuery, setNotePickerQuery] = useState('')
@@ -181,9 +184,69 @@ export function CanvasView({
       const tag = (document.activeElement as HTMLElement | null)?.tagName
       if (e.key === 'Escape') {
         setSelectedEdgeId(null)
+        setSelectedCardIds([])
         setNotePickerOpen(false)
         setExportMenuOpen(false)
         setConnecting(null)
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        if (undoStack.length > 0) {
+          e.preventDefault()
+          const batch = undoStack[undoStack.length - 1]
+          setUndoStack((s) => s.slice(0, -1))
+          setRedoStack((r) => [...r.slice(-19), batch])
+          void Promise.all(
+            batch.map((item) =>
+              phourApi.updateCanvasCard({
+                id: item.id,
+                x: item.prev.x,
+                y: item.prev.y,
+                width: item.prev.width,
+                height: item.prev.height,
+              }),
+            ),
+          ).then(() => {
+            setDraftFrames((prev) => {
+              const next = { ...prev }
+              for (const item of batch) next[item.id] = item.prev
+              return next
+            })
+            return onCardsChanged()
+          })
+        }
+        return
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z')) &&
+        tag !== 'INPUT' &&
+        tag !== 'TEXTAREA'
+      ) {
+        if (redoStack.length > 0) {
+          e.preventDefault()
+          const batch = redoStack[redoStack.length - 1]
+          setRedoStack((r) => r.slice(0, -1))
+          setUndoStack((s) => [...s.slice(-19), batch])
+          void Promise.all(
+            batch.map((item) =>
+              phourApi.updateCanvasCard({
+                id: item.id,
+                x: item.next.x,
+                y: item.next.y,
+                width: item.next.width,
+                height: item.next.height,
+              }),
+            ),
+          ).then(() => {
+            setDraftFrames((prev) => {
+              const next = { ...prev }
+              for (const item of batch) next[item.id] = item.next
+              return next
+            })
+            return onCardsChanged()
+          })
+        }
         return
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedEdgeId && tag !== 'INPUT' && tag !== 'TEXTAREA') {
@@ -196,7 +259,7 @@ export function CanvasView({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedEdgeId, onEdgesChanged])
+  }, [selectedEdgeId, undoStack, redoStack, onEdgesChanged, onCardsChanged])
 
   // Flush any unsaved inline card title/body edits when switching away from Canvas
   useEffect(() => {
@@ -553,6 +616,13 @@ export function CanvasView({
     ]
 
     const nextDrafts: Record<string, RectFrame> = { [drag.cardId]: snapped }
+    const historyBatch: { id: string; prev: RectFrame; next: RectFrame }[] = [
+      {
+        id: drag.cardId,
+        prev: { x: drag.origX, y: drag.origY, width: drag.origW, height: drag.origH },
+        next: snapped,
+      },
+    ]
     if (drag.kind === 'card' && drag.groupedChildren.length > 0) {
       for (const child of drag.groupedChildren) {
         const cf = draftFrames[child.id]
@@ -564,6 +634,11 @@ export function CanvasView({
           height: child.origH,
         }
         nextDrafts[child.id] = childSnapped
+        historyBatch.push({
+          id: child.id,
+          prev: { x: child.origX, y: child.origY, width: child.origW, height: child.origH },
+          next: childSnapped,
+        })
         updates.push(
           phourApi.updateCanvasCard({
             id: child.id,
@@ -574,6 +649,8 @@ export function CanvasView({
       }
     }
 
+    setUndoStack((s) => [...s.slice(-19), historyBatch])
+    setRedoStack([])
     setDraftFrames((prev) => ({ ...prev, ...nextDrafts }))
     await Promise.all(updates)
     await onCardsChanged()
@@ -1078,7 +1155,15 @@ export function CanvasView({
                   height: frame.height,
                   zIndex: isFrame ? 1 : 3,
                   background: isFrame ? colorCfg.frameBg : colorCfg.bg,
-                  borderColor: isConnectTarget ? 'var(--accent)' : colorCfg.border,
+                  borderColor:
+                    isConnectTarget
+                      ? 'var(--accent)'
+                      : selectedCardIds.includes(card.id)
+                        ? 'var(--cyan)'
+                        : colorCfg.border,
+                  boxShadow: selectedCardIds.includes(card.id)
+                    ? '0 0 0 2px rgba(34, 211, 238, 0.35)'
+                    : undefined,
                 }}
               >
                 {/* 4 Directional Connection Handles */}
@@ -1108,19 +1193,38 @@ export function CanvasView({
                   onPointerDown={(e) => {
                     if ((e.target as HTMLElement).closest('button')) return
                     e.stopPropagation()
-                    const groupedChildren = isFrame
-                      ? findCardsInsideFrame(frame, cards, card.id).map((cid) => {
-                          const child = cards.find((c) => c.id === cid)!
-                          const cf = getFrame(child)
-                          return {
-                            id: cid,
-                            origX: cf.x,
-                            origY: cf.y,
-                            origW: cf.width,
-                            origH: cf.height,
-                          }
-                        })
-                      : []
+                    if (e.shiftKey) {
+                      setSelectedCardIds((prev) =>
+                        prev.includes(card.id)
+                          ? prev.filter((id) => id !== card.id)
+                          : [...prev, card.id],
+                      )
+                      return
+                    }
+                    const childIds = new Set<string>()
+                    if (isFrame) {
+                      for (const cid of findCardsInsideFrame(frame, cards, card.id)) childIds.add(cid)
+                    }
+                    if (selectedCardIds.includes(card.id)) {
+                      for (const sid of selectedCardIds) {
+                        if (sid !== card.id) childIds.add(sid)
+                      }
+                    } else {
+                      setSelectedCardIds([])
+                    }
+                    const groupedChildren = Array.from(childIds)
+                      .map((cid) => cards.find((c) => c.id === cid))
+                      .filter((c): c is CanvasCard => Boolean(c))
+                      .map((child) => {
+                        const cf = getFrame(child)
+                        return {
+                          id: child.id,
+                          origX: cf.x,
+                          origY: cf.y,
+                          origW: cf.width,
+                          origH: cf.height,
+                        }
+                      })
 
                     dragRef.current = {
                       kind: 'card',

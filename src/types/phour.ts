@@ -79,7 +79,7 @@ export interface Habit {
   id: string
   remoteId?: string | null
   title: string
-  frequency: 'daily' | 'weekdays' | 'weekly'
+  frequency: 'daily' | 'weekdays' | 'weekly' | '3x_week' | '5x_week'
   streak: number
   completedDates: string[]
   createdAt: string
@@ -268,6 +268,14 @@ export interface AiCopilotConfig {
 export interface AiCopilotResponse {
   content: string
   model: string
+}
+
+export interface LanSyncStatus {
+  running: boolean
+  url: string
+  pin: string
+  workspaceName: string
+  pairingUri: string
 }
 
 export type CanvasCardKind = 'card' | 'image' | 'note' | 'frame'

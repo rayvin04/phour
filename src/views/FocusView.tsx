@@ -1,4 +1,4 @@
-import { Bell, BellOff, Pause, Play, RotateCcw, Sliders, Volume2, VolumeX } from 'lucide-react'
+import { Bell, BellOff, Coffee, Pause, Play, RotateCcw, SkipForward, Sliders, Volume2, VolumeX } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { CalmAnalyticsCard } from '@/components/CalmAnalyticsCard'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
@@ -17,6 +17,8 @@ interface FocusViewProps {
   minutes: number
   secondsLeft: number
   running: boolean
+  phase?: 'focus' | 'break'
+  cycleMode?: 'single' | '25-5' | '50-10'
   soundEnabled: boolean
   soundscapeMix: SoundscapeMix
   notificationsEnabled: boolean
@@ -26,6 +28,8 @@ interface FocusViewProps {
   allTasks: Task[]
   habits: Habit[]
   onSelectMinutes: (mins: number) => void
+  onSelectCycleMode?: (mode: 'single' | '25-5' | '50-10') => void
+  onSkipBreak?: () => void
   onToggleRun: () => void
   onReset: () => void
   onToggleSound: () => void
@@ -61,6 +65,8 @@ export function FocusView({
   minutes,
   secondsLeft,
   running,
+  phase = 'focus',
+  cycleMode = 'single',
   soundEnabled,
   soundscapeMix,
   notificationsEnabled,
@@ -70,6 +76,8 @@ export function FocusView({
   allTasks,
   habits,
   onSelectMinutes,
+  onSelectCycleMode,
+  onSkipBreak,
   onToggleRun,
   onReset,
   onToggleSound,
@@ -199,11 +207,11 @@ export function FocusView({
               strokeLinecap="round"
             />
 
-            {/* Active cyan runway arc */}
+            {/* Active cyan (focus) or emerald (break) runway arc */}
             <path
               d={describeArc(ARC_CX, ARC_CY, ARC_R, START_DEG, activeEndDeg)}
               fill="none"
-              stroke="var(--cyan)"
+              stroke={phase === 'break' ? 'var(--emerald)' : 'var(--cyan)'}
               strokeWidth={10}
               strokeLinecap="round"
             />
@@ -236,16 +244,17 @@ export function FocusView({
               pointerEvents: 'none',
             }}
           >
-            <div className="pixel-clock" style={{ fontSize: 30 }}>
+            <div className="pixel-clock" style={{ fontSize: 30, color: phase === 'break' ? 'var(--emerald)' : undefined }}>
               {mm}:{ss}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 8 }}>
-              {running ? 'in focus' : `${minutes} min block`}
+            <div style={{ fontSize: 11.5, color: phase === 'break' ? 'var(--emerald)' : 'var(--text-muted)', marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              {phase === 'break' && <Coffee size={12} />}
+              {phase === 'break' ? 'recharge break' : running ? 'in focus' : `${minutes} min block`}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {[15, 25, 45, 60].map((m) => (
             <button
               key={m}
@@ -254,7 +263,7 @@ export function FocusView({
               disabled={running}
               onClick={() => selectDuration(m)}
               style={
-                minutes === m
+                minutes === m && phase === 'focus'
                   ? { borderColor: 'var(--cyan)', background: 'rgba(34,211,238,0.12)', color: 'var(--text-primary)' }
                   : undefined
               }
@@ -262,6 +271,28 @@ export function FocusView({
               {m}m
             </button>
           ))}
+          {onSelectCycleMode && (
+            <div className="segmented" style={{ marginLeft: 4 }}>
+              {(
+                [
+                  ['single', 'Single'],
+                  ['25-5', '25 / 5'],
+                  ['50-10', '50 / 10'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={running}
+                  className={cycleMode === id ? 'active' : ''}
+                  onClick={() => onSelectCycleMode(id)}
+                  title={id === 'single' ? 'Single timer' : `Auto-cycle ${label} min focus & break`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 10 }}>
@@ -272,12 +303,19 @@ export function FocusView({
             onClick={toggleRun}
           >
             {running ? <Pause size={15} /> : <Play size={15} />}
-            <span>{running ? 'Pause' : 'Start focus'}</span>
+            <span>{running ? 'Pause' : phase === 'break' ? 'Resume break' : 'Start focus'}</span>
           </button>
-          <button type="button" className="btn" onClick={reset} aria-label="Reset timer">
-            <RotateCcw size={15} />
-            <span>Reset</span>
-          </button>
+          {phase === 'break' && onSkipBreak ? (
+            <button type="button" className="btn" onClick={onSkipBreak}>
+              <SkipForward size={15} />
+              <span>Skip break</span>
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={reset} aria-label="Reset timer">
+              <RotateCcw size={15} />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
 
         {/* Linked Task + 4-Channel Offline Soundscape Mixer + Desktop Notifications */}

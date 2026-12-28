@@ -15,6 +15,7 @@ import type {
   FocusSession,
   FsEntry,
   Habit,
+  LanSyncStatus,
   MountedFolder,
   NoteItem,
   OpenedFile,
@@ -886,7 +887,7 @@ export const phourApi = {
   }> {
     if (isTauriRuntime()) return invoke('get_diagnostics_info')
     return {
-      appVersion: '1.9.0',
+      appVersion: '2.0.0',
       os: 'browser-preview',
       arch: 'web',
       logDir: 'C:\\Users\\You\\AppData\\Local\\r4yv\\Phour\\data\\logs',
@@ -1171,6 +1172,24 @@ export const phourApi = {
   }): Promise<AiCopilotResponse> {
     if (isTauriRuntime()) return invoke('run_ai_copilot', { request })
     throw new Error('Local AI Copilot requires the native desktop app.')
+  },
+  async startLanSyncServer(): Promise<LanSyncStatus> {
+    if (isTauriRuntime()) return invoke('start_lan_sync_server')
+    return {
+      running: true,
+      url: 'http://192.168.1.42:54321',
+      pin: '482910',
+      workspaceName: 'Personal',
+      pairingUri: 'phour-lan://pair?url=http://192.168.1.42:54321&pin=482910',
+    }
+  },
+  async stopLanSyncServer(): Promise<LanSyncStatus> {
+    if (isTauriRuntime()) return invoke('stop_lan_sync_server')
+    return { running: false, url: '', pin: '', workspaceName: '', pairingUri: '' }
+  },
+  async getLanSyncStatus(): Promise<LanSyncStatus> {
+    if (isTauriRuntime()) return invoke('get_lan_sync_status')
+    return { running: false, url: '', pin: '', workspaceName: '', pairingUri: '' }
   },
   async listTrashedNotes(): Promise<TrashedNote[]> {
     if (isTauriRuntime()) return invoke('list_trashed_notes')

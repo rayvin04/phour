@@ -36,9 +36,9 @@ Tasks, habits, focus sessions, plain-file notes (`.md` / `.txt` / `.docx`), loca
 
 | Platform | Status | Download |
 | :--- | :--- | :--- |
-| **Windows 10 / 11 (64-bit)** | **Available (`v1.1.0`)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
-| **macOS (Apple Silicon / Intel)** | **CI Ready (`v1.1.0`)** | Automated `.dmg` matrix workflow included |
-| **Android & iOS (Mobile `mobile/`)** | **Available (`v2.0`)** | Offline PWA (`mobile/`) + automated Android `.apk` release job |
+| **Windows 10 / 11 (64-bit)** | **Available (`v2.0.0` · ~4.8 MB)** | [Latest GitHub Release (`.exe` / `.msi`)](https://github.com/rayvin04/phour/releases) |
+| **macOS (Apple Silicon / Intel)** | **Manual CI Ready (`v2.0.0`)** | Build `.dmg` via `pnpm tauri:build` or manual workflow dispatch |
+| **Android & iOS (Mobile `mobile/`)** | **Available (`v2.0`)** | Offline PWA (`mobile/`) + LAN Wi-Fi Sync with Desktop |
 
 > **No developer tools required:** End users downloading `.exe` / `.msi` / `.dmg` do **not** need VS Code, Visual Studio Build Tools, Rust, or Node — just double-click and install.
 > **Windows SmartScreen note:** Early open-source preview installers aren't code-signed yet. If Windows shows *"Windows protected your PC"*, click **More info → Run anyway** (or build directly from source below).
@@ -60,17 +60,16 @@ Most productivity apps lock your notes and tasks behind cloud accounts, subscrip
 
 | Module | What it does |
 | :--- | :--- |
-| **Home** | Calm daily command center — Today's task progress, open/done pixel counters, Runway focus launcher, and daily habit check-ins. |
-| **Tasks** | Fast local Board & List views with priorities, due dates, instant search, and zero network latency. |
-| **Habits** | Daily & weekly habit tracking with live pixel streak counters and zero streak guilt. |
-| **Focus** | Signature cyan pixel **Runway** countdown timer (`Press Start 2P`) with duration scrubber and local session history. |
-| **Notes** | Native live editor for local `.md` & `.txt` files, built-in Rust `.docx` reader (with 1-click *Import as `.md`* & *Open in Word*), safe Trash recovery, and instant pop-out to Sticky Notes. |
-| **Canvas** | Offline infinite dot-grid spatial canvas with draggable colored cards, pan/zoom, and instant SQLite persistence. |
-| **Custom Covers** | Personalize each workspace with 8 pixel-art scenes, 14 gradients, solid/hex colors, or your own PC image (safely copied into `.phour/cover.*`). |
-| **Files** | Mount and pin real folders from your computer as a clean project workspace GUI — never uploaded to the cloud. |
-| **Local AI / MCP Server** | Built-in `phour-mcp` stdio JSON-RPC server bundled in the installer so Claude Desktop, Cursor, or Antigravity can read/create local tasks, habits, and notes offline. |
-| **Backup & Safety** | 1-click timestamped `.zip` workspace backup + safe `.phour/trash/` restore. Removing a workspace or uninstalling Phour **never** deletes your PC files. |
-| **Local Profiles** | Create unlimited independent offline profiles (`Personal`, `Work`, `School`) with zero cloud or Google sign-in required. |
+| **Home & Insights** | Calm daily command center — Today's task progress, open/done pixel counters, Runway focus launcher, Evening Review, and toggleable Calm Local Analytics. |
+| **Tasks 2.0 & Calendar** | Board, List & **Week/Month Time-Blocking Calendar**, natural-language quick-add (`tomorrow 3pm !high every week`), recurring tasks (`daily`, `weekdays`, `weekly`, `monthly`), Task ↔ Note linking, and Calm Evening Review. |
+| **Habits** | Daily, Weekday, and flexible weekly goals (`3×/wk`, `5×/wk`, `1×/wk`) with 28-day heatmaps and zero streak guilt. |
+| **Focus 2.0 & Soundscape Mixer** | Signature cyan pixel **Runway** dial, **Pomodoro Auto-Cycles** (`25/5`, `50/10`), **4-channel offline Web Audio Soundscape Mixer** (Rain, Brown Noise, Forest Breeze, Lo-Fi Drone), native Desktop Notifications, and 14-day Calm Local Analytics. |
+| **Notes & Knowledge Graph** | Distraction-free TipTap Rich Notes with highlight-to-format floating bubble bar, `/` slash commands, `[[wikilinks]]`, `#tags`, **Interactive Knowledge Graph**, 1-click **Daily Notes** (`Ctrl+Shift+D`), Templates, inline screenshot paste, Full-Text Vault Search (`Ctrl+Shift+F`), and PDF/HTML export. |
+| **Spatial Canvas 2.0** | Infinite dot-grid canvas with **curved Bézier connector arrows**, **live Vault Note embeds**, **Group Frames**, image paste, `Shift+Click` multi-select, `Ctrl+Z`/`Ctrl+Y` Undo/Redo, interactive Minimap, and PNG/JSON export. |
+| **Files Explorer 2.0** | RustyFiles-inspired async Rust explorer with **Folder Tabs**, **Dual-Pane Split View**, **browse `.zip` archives as folders**, **Spacebar Quick Look**, `ext:`/`kind:` & recursive subfolder search, natural sorting, bounded LRU thumbnails, Storage Usage breakdown, and 1-click **Send to Phour**. |
+| **Global Quick Capture** | Raycast-style floating bar (`Alt+Space` / `Ctrl+Shift+Space`) with `t`/`n`/`s`/`f`/`;` prefixes, offline `;snippets`, and opt-in local **Clipboard History**. |
+| **Sticky Notes 2.0 & Widgets** | Edge-tuck auto-peek, corner pills, roll-up shade, `Ctrl+Alt+H` show/hide all stickies, Today/Habits/Focus floating desktop widgets, and Windows Tray mode. |
+| **Ecosystem & Privacy** | **Obsidian & Notion Vault Importer**, opt-in **Local AI Copilot** (Ollama offline / OpenAI BYOK), **Zero-Cloud Local Wi-Fi Sync** (Desktop ↔ Mobile via 6-digit PIN), bundled **`phour-mcp`** stdio MCP server, and 1-click `.zip` backups. |
 
 ---
 

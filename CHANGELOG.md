@@ -2,6 +2,14 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.0.0] — Milestone Release: Zero-Cloud Wi-Fi LAN Sync, Pomodoro Auto-Cycles, Flexible Habits, Canvas Undo/Redo & Clipboard History
+- **Zero-Cloud Local Wi-Fi Sync (`Settings → Zero-Cloud Local Wi-Fi Sync`):** Built-in pure-Rust LAN HTTP sync server (`lan_sync.rs`) with 6-digit PIN authentication and pairing URI so **Phour Mobile** and **Phour Desktop** sync directly over home Wi-Fi with zero cloud servers.
+- **Pomodoro Auto-Cycles (`25 / 5` & `50 / 10`):** Automatically transitions from a completed Focus sprint into a calm emerald Break countdown with 1-click **Skip break** and break-complete notifications.
+- **Flexible Weekly Habit Targets (`3× / week`, `5× / week`, `Weekdays`, `1× / week`, `Daily`):** Live weekly progress counter (`2/3 wk`) so rest days never punish your streak.
+- **Spatial Canvas Undo/Redo (`Ctrl+Z` / `Ctrl+Y`) & `Shift+Click` Multi-Select:** Select multiple cards to move together and undo/redo card moves and resizes cleanly.
+- **Opt-In Offline Clipboard History (`Quick Capture → Clipboard`):** Local-only 25-item clipboard ring right inside `Alt+Space` Quick Capture alongside `;snippets`.
+- **Updated `README.md` (`v2.0.0`):** Complete documentation of the `v2.0.0` local-first workspace.
+
 ## [1.9.0] — Obsidian / Notion Vault Importer & Opt-In Local AI Copilot (Ollama / BYOK)
 - **Obsidian & Notion Vault Importer (`Settings → Obsidian & Notion Vault Importer`):** Pick any local Obsidian vault or Notion Markdown export folder to copy up to 500 notes and image assets into your Phour vault while preserving folder hierarchy and stripping Notion's 32-char hex UUID suffixes — 100% read-only on your source folder.
 - **Opt-In Local AI Copilot (`Settings` & `Ctrl+K → Local AI Copilot`):** Off by default with zero background network calls. Connect to local **Ollama** (`http://127.0.0.1:11434`, with 1-click local model detection) or any **OpenAI-compatible BYOK** endpoint (API key stored securely in Windows Credential Manager) to summarize notes, extract action items directly into Phour Tasks, polish writing, or ask questions grounded in your local vault.
