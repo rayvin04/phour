@@ -9,7 +9,18 @@ import { Sidebar } from '@/components/Sidebar'
 import { Titlebar } from '@/components/Titlebar'
 import { Toast } from '@/components/Toast'
 import { VaultSearchModal } from '@/components/VaultSearchModal'
-import { type AmbientKind, playChime, setAmbientSound } from '@/lib/focus-audio'
+import {
+  findDueTaskReminders,
+  requestDesktopNotificationPermission,
+  sendDesktopNotification,
+} from '@/lib/desktop-notify'
+import {
+  applySoundscapeMix,
+  DEFAULT_SOUNDSCAPE_MIX,
+  playChime,
+  type SoundscapeMix,
+  stopAllSoundscapes,
+} from '@/lib/focus-audio'
 import { buildDailyNoteDraft } from '@/lib/note-templates'
 import { isTauriRuntime, phourApi } from '@/lib/phour-bridge'
 import { applyTheme, todayIso } from '@/lib/theme'
@@ -180,7 +191,23 @@ function MainDesktopApp({
   const [focusSecondsLeft, setFocusSecondsLeft] = useState(25 * 60)
   const [focusRunning, setFocusRunning] = useState(false)
   const [focusSoundEnabled, setFocusSoundEnabled] = useState(true)
-  const [focusAmbient, setFocusAmbient] = useState<AmbientKind>('off')
+  const [soundscapeMix, setSoundscapeMix] = useState<SoundscapeMix>(() => {
+    try {
+      const raw = localStorage.getItem('phour_soundscape_mix')
+      if (raw) return { ...DEFAULT_SOUNDSCAPE_MIX, ...(JSON.parse(raw) as Partial<SoundscapeMix>) }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_SOUNDSCAPE_MIX
+  })
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('phour_desktop_notifications') === '1'
+    } catch {
+      return false
+    }
+  })
+  const firedRemindersRef = useRef<Set<string>>(new Set())
   const [focusLinkedTaskId, setFocusLinkedTaskId] = useState('')
   const focusEndMsRef = useRef<number | null>(null)
   const focusStartedAtRef = useRef<string | null>(null)
@@ -507,23 +534,78 @@ function MainDesktopApp({
         endedAt: new Date().toISOString(),
       })
       setSessions(await phourApi.listFocusSessions())
-      showToast(`Focus block complete (+${Math.round(durationSeconds / 60)}m logged)`)
+      const mins = Math.round(durationSeconds / 60)
+      showToast(`Focus block complete (+${mins}m logged)`)
+      if (notificationsEnabled) {
+        sendDesktopNotification('Phour Focus Complete', `Nice work — ${mins} minutes logged to your local vault.`)
+      }
     },
-    [showToast],
+    [showToast, notificationsEnabled],
   )
 
-  // Keep Focus ambient audio alive across tab switches while session runs
-  useEffect(() => {
-    if (focusRunning && focusSoundEnabled && focusAmbient !== 'off') {
-      setAmbientSound(focusAmbient, 0.25)
-    } else {
-      setAmbientSound('off')
+  const handleChangeSoundscapeMix = useCallback((next: SoundscapeMix) => {
+    setSoundscapeMix(next)
+    try {
+      localStorage.setItem('phour_soundscape_mix', JSON.stringify(next))
+    } catch {
+      // ignore
     }
-  }, [focusRunning, focusSoundEnabled, focusAmbient])
+  }, [])
+
+  const handleToggleNotifications = useCallback(async () => {
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false)
+      try {
+        localStorage.setItem('phour_desktop_notifications', '0')
+      } catch {
+        // ignore
+      }
+      showToast('Desktop notifications paused')
+      return
+    }
+    const perm = await requestDesktopNotificationPermission()
+    if (perm === 'granted' || perm === 'unsupported') {
+      setNotificationsEnabled(true)
+      try {
+        localStorage.setItem('phour_desktop_notifications', '1')
+      } catch {
+        // ignore
+      }
+      showToast('Desktop notifications enabled')
+      if (perm === 'granted') {
+        sendDesktopNotification('Phour Notifications Active', 'You will be notified when Focus blocks finish or scheduled tasks are due.')
+      }
+    } else {
+      showToast('Allow notifications in system settings to enable alerts')
+    }
+  }, [notificationsEnabled, showToast])
+
+  // Check scheduled task due-time reminders every 30s when notifications are enabled
+  useEffect(() => {
+    if (!notificationsEnabled) return
+    const check = () => {
+      const now = new Date()
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      const due = findDueTaskReminders(tasks, todayIso(), hhmm, firedRemindersRef.current)
+      for (const item of due) {
+        firedRemindersRef.current.add(item.key)
+        sendDesktopNotification('Phour Task Reminder', `${item.task.title} (${hhmm})`)
+        showToast(`Reminder: ${item.task.title}`)
+      }
+    }
+    check()
+    const id = window.setInterval(check, 30_000)
+    return () => window.clearInterval(id)
+  }, [notificationsEnabled, tasks, showToast])
+
+  // Keep 4-channel Focus Soundscape Mixer alive across tab switches while session runs
+  useEffect(() => {
+    applySoundscapeMix(soundscapeMix, focusRunning && focusSoundEnabled)
+  }, [focusRunning, focusSoundEnabled, soundscapeMix])
 
   useEffect(() => {
     return () => {
-      setAmbientSound('off')
+      stopAllSoundscapes()
     }
   }, [])
 
@@ -706,15 +788,19 @@ function MainDesktopApp({
                     secondsLeft={focusSecondsLeft}
                     running={focusRunning}
                     soundEnabled={focusSoundEnabled}
-                    ambient={focusAmbient}
+                    soundscapeMix={soundscapeMix}
+                    notificationsEnabled={notificationsEnabled}
                     linkedTaskId={focusLinkedTaskId}
                     sessions={sessions}
                     openTasks={tasks.filter((t) => !t.archived && !t.completed)}
+                    allTasks={tasks}
+                    habits={habits}
                     onSelectMinutes={handleSelectFocusMinutes}
                     onToggleRun={handleToggleFocusRun}
                     onReset={handleResetFocus}
                     onToggleSound={() => setFocusSoundEnabled((s) => !s)}
-                    onSelectAmbient={setFocusAmbient}
+                    onChangeSoundscapeMix={handleChangeSoundscapeMix}
+                    onToggleNotifications={() => void handleToggleNotifications()}
                     onSelectLinkedTask={setFocusLinkedTaskId}
                   />
                 )}

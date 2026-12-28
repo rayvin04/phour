@@ -1,5 +1,6 @@
-import { ArrowRight, Check, CheckCircle2, Flame, MoonStar, Palette, Play, Plus, Timer } from 'lucide-react'
+import { ArrowRight, BarChart3, Check, CheckCircle2, Flame, MoonStar, Palette, Play, Plus, Timer } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { CalmAnalyticsCard } from '@/components/CalmAnalyticsCard'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
 import { todayIso } from '@/lib/theme'
 import type { FocusSession, Habit, NavSection, Profile, Task } from '@/types/phour'
@@ -41,6 +42,7 @@ export function HomeView({
 }: HomeViewProps) {
   const [quickTitle, setQuickTitle] = useState('')
   const [focusPreset, setFocusPreset] = useState(25)
+  const [showAnalytics, setShowAnalytics] = useState(false)
   const [nowTick, setNowTick] = useState(() => Date.now())
 
   useEffect(() => {
@@ -114,6 +116,15 @@ export function HomeView({
             <button
               type="button"
               className="btn btn-sm hero-btn"
+              onClick={() => setShowAnalytics((v) => !v)}
+              style={showAnalytics ? { borderColor: 'var(--accent)', background: 'var(--accent-soft)' } : undefined}
+            >
+              <BarChart3 size={13} />
+              <span>Insights</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm hero-btn"
               onClick={onOpenCoverModal}
             >
               <Palette size={13} />
@@ -161,6 +172,10 @@ export function HomeView({
           </div>
         </div>
       </div>
+
+      {showAnalytics && (
+        <CalmAnalyticsCard tasks={tasks} habits={habits} sessions={sessions} />
+      )}
 
       <div className="grid-home">
         {/* Left: Today's Tasks */}

@@ -1,8 +1,15 @@
-import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react'
+import { Bell, BellOff, Pause, Play, RotateCcw, Sliders, Volume2, VolumeX } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { CalmAnalyticsCard } from '@/components/CalmAnalyticsCard'
 import { WorkspaceHero } from '@/components/WorkspaceHero'
-import { type AmbientKind, playChime } from '@/lib/focus-audio'
-import type { FocusSession, Profile, Task } from '@/types/phour'
+import {
+  playChime,
+  SOUNDSCAPE_CHANNELS,
+  SOUNDSCAPE_PRESETS,
+  type SoundChannel,
+  type SoundscapeMix,
+} from '@/lib/focus-audio'
+import type { FocusSession, Habit, Profile, Task } from '@/types/phour'
 
 interface FocusViewProps {
   profile: Profile | undefined
@@ -11,15 +18,19 @@ interface FocusViewProps {
   secondsLeft: number
   running: boolean
   soundEnabled: boolean
-  ambient: AmbientKind
+  soundscapeMix: SoundscapeMix
+  notificationsEnabled: boolean
   linkedTaskId: string
   sessions: FocusSession[]
   openTasks: Task[]
+  allTasks: Task[]
+  habits: Habit[]
   onSelectMinutes: (mins: number) => void
   onToggleRun: () => void
   onReset: () => void
   onToggleSound: () => void
-  onSelectAmbient: (kind: AmbientKind) => void
+  onChangeSoundscapeMix: (mix: SoundscapeMix) => void
+  onToggleNotifications: () => void
   onSelectLinkedTask: (taskId: string) => void
 }
 
@@ -51,15 +62,19 @@ export function FocusView({
   secondsLeft,
   running,
   soundEnabled,
-  ambient,
+  soundscapeMix,
+  notificationsEnabled,
   linkedTaskId,
   sessions,
   openTasks,
+  allTasks,
+  habits,
   onSelectMinutes,
   onToggleRun,
   onReset,
   onToggleSound,
-  onSelectAmbient,
+  onChangeSoundscapeMix,
+  onToggleNotifications,
   onSelectLinkedTask,
 }: FocusViewProps) {
   const [dragging, setDragging] = useState(false)
@@ -265,16 +280,16 @@ export function FocusView({
           </button>
         </div>
 
-        {/* Linked Task + Offline Ambient Sound Controls */}
+        {/* Linked Task + 4-Channel Offline Soundscape Mixer + Desktop Notifications */}
         <div
           style={{
             width: '100%',
-            maxWidth: 460,
+            maxWidth: 540,
             paddingTop: 14,
             borderTop: '1px solid var(--border-subtle)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 10,
+            gap: 12,
           }}
         >
           <select
@@ -291,31 +306,107 @@ export function FocusView({
             ))}
           </select>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={onToggleSound}
-            >
-              {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-              <span>{soundEnabled ? 'Sound on' : 'Muted'}</span>
-            </button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" className="btn btn-sm" onClick={onToggleSound}>
+                {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                <span>{soundEnabled ? 'Sound on' : 'Muted'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onToggleNotifications}
+                style={
+                  notificationsEnabled
+                    ? { borderColor: 'var(--emerald)', background: 'rgba(52,211,153,0.1)', color: 'var(--text-primary)' }
+                    : undefined
+                }
+                title="Show native Windows desktop notifications on Focus completion & scheduled task times"
+              >
+                {notificationsEnabled ? <Bell size={13} style={{ color: 'var(--emerald)' }} /> : <BellOff size={13} />}
+                <span>{notificationsEnabled ? 'Alerts on' : 'Alerts off'}</span>
+              </button>
+            </div>
+
             <div className="segmented">
-              {(['off', 'rain', 'brown'] as AmbientKind[]).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={ambient === kind ? 'active' : ''}
-                  onClick={() => onSelectAmbient(kind)}
-                  style={{ textTransform: 'capitalize' }}
-                >
-                  {kind === 'brown' ? 'Brown noise' : kind}
-                </button>
-              ))}
+              {SOUNDSCAPE_PRESETS.map((preset) => {
+                const isActive =
+                  soundscapeMix.rain === preset.mix.rain &&
+                  soundscapeMix.brown === preset.mix.brown &&
+                  soundscapeMix.forest === preset.mix.forest &&
+                  soundscapeMix.lofi === preset.mix.lofi
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className={isActive ? 'active' : ''}
+                    onClick={() => onChangeSoundscapeMix({ ...preset.mix })}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* 4-Channel Mixer Sliders */}
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 12,
+              background: 'var(--bg-app)',
+              border: '1px solid var(--border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              <Sliders size={12} style={{ color: 'var(--accent)' }} />
+              <span>Offline Soundscape Mixer</span>
+              <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 400, color: 'var(--text-muted)' }}>
+                {running ? 'Playing live' : 'Starts when Focus runs'}
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px 16px' }}>
+              {SOUNDSCAPE_CHANNELS.map((ch) => {
+                const val = soundscapeMix[ch.id]
+                return (
+                  <label key={ch.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
+                      <span style={{ color: val > 0 ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: val > 0 ? 600 : 400 }}>
+                        {ch.label}
+                      </span>
+                      <span className="mono" style={{ fontSize: 11, color: val > 0 ? 'var(--cyan)' : 'var(--text-muted)' }}>
+                        {val}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={val}
+                      aria-label={`${ch.label} volume`}
+                      onChange={(e) => {
+                        const nextVal = Number(e.target.value)
+                        onChangeSoundscapeMix({
+                          ...soundscapeMix,
+                          [ch.id as SoundChannel]: nextVal,
+                        })
+                      }}
+                      style={{ accentColor: 'var(--accent)', cursor: 'pointer', width: '100%' }}
+                    />
+                  </label>
+                )
+              })}
             </div>
           </div>
         </div>
       </div>
+
+      {/* Calm Local Analytics */}
+      <CalmAnalyticsCard tasks={allTasks} habits={habits} sessions={sessions} />
 
       <div className="card">
         <div className="card-header">

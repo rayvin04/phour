@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [1.8.0] — Focus Soundscape Mixer, Desktop Notifications & Calm Local Analytics
+- **4-Channel Offline Focus Soundscape Mixer (`Focus → Offline Soundscape Mixer`):** Layer **Soft Rain**, **Brown Noise**, **Forest Breeze** (LFO-modulated pine wind), and **Lo-Fi Drone** (warm ambient Cmaj9 pad + vinyl dust) with independent sliders and 1-click presets (`Silent`, `Rainy Desk`, `Deep Cabin`, `Pine Breeze`) — 100% Web Audio synthesis with zero external audio bloat, persisted across sessions.
+- **Native Desktop Notifications & Scheduled Task Reminders (`Alerts on/off`):** Opt-in Windows desktop notifications when a Focus block finishes or when a task scheduled for today reaches its due time.
+- **Calm Local Analytics (`Focus` & `Home → Insights`):** 100% offline 14-day Focus minutes bar chart, 7-day task completion velocity delta, 7-day habit consistency & streak tracking, and time-of-day focus rhythm detection (`Morning`, `Afternoon`, `Evening`, `Late Night`).
+
 ## [1.7.0] — App-Wide Rust Performance & Files Explorer 2.0 (RustyFiles Edition)
 - **App-Wide Rust & SQLite Performance Upgrades:**
   - Cached one-time SQLite migrations per vault + WAL tuning (`PRAGMA synchronous = NORMAL`, `busy_timeout = 5000`, `temp_store = MEMORY`, `cache_size = -16000`) and covering indexes so Tasks, Notes, Stickies, Widgets, and Quick Capture never stall each other.
