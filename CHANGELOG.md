@@ -2,6 +2,11 @@
 
 All notable changes to **Phour Desktop** (`rayvin04/phour`) are documented here.
 
+## [2.3.0] — Power Notes 3.0: Multi-Note Tabs, Callout & Date Slash Commands, and Source Image Paste
+- **Multi-Note Tabs (`NotesView.tsx`):** Keep up to 12 open vault notes in a persistent tab strip above the editor with file-type indicators, middle-click or `×` close (auto-flushing saves), and a `+` quick-new-note button.
+- **Expanded `/` Slash Commands (`RichNoteEditor.tsx`):** Added **Callout — Note (`[!NOTE]`)**, **Callout — Tip (`[!TIP]`)**, **Callout — Warning (`[!WARNING]`)**, and **Today’s Date (`YYYY-MM-DD`)** blocks directly to the `/` slash command menu.
+- **Source & Split Mode `Ctrl+V` Screenshot Paste (`NotesView.tsx`):** Pasting any clipboard image in raw Markdown Source or Split mode now saves it into `<vault>/.phour/note-assets/` and inserts clean Markdown image syntax at your cursor.
+
 ## [2.2.0] — Instant Offline QR Wi-Fi Sync, Habit/Session Union Merge & 1-Click Vault .zip Backup
 - **Offline SVG QR Code for Zero-Cloud Wi-Fi Sync (`Settings → Local Wi-Fi Sync`):** Renders a 100%-offline scannable QR code for `phour-lan://pair?...` right in Desktop Settings, paired with `?lanPair=` deep-link auto-fill in Phour Mobile.
 - **Habit Check-In Union Merge & Bidirectional Focus Sessions over Wi-Fi (`lan_sync.rs` + Phour Mobile):** Checking off a habit on your phone now set-unions `completedDates` with Desktop without ever overwriting PC check-ins, and Focus sessions sync bidirectionally so 14-day Calm Analytics stays identical on both devices.

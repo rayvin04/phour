@@ -178,6 +178,18 @@ export function NotesView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [pendingDeleteNote, setPendingDeleteNote] = useState<NoteItem | null>(null)
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null)
+  const [openTabIds, setOpenTabIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`phour_notes_tabs_${profile?.id ?? 'default'}`)
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string')
+      }
+    } catch {
+      // ignore
+    }
+    return selectedNoteId ? [selectedNoteId] : []
+  })
 
   const saveTimerRef = useRef<number | null>(null)
   const pendingRef = useRef<{ id: string; title: string; content: string; folder: string } | null>(null)
@@ -218,6 +230,81 @@ export function NotesView({
     window.addEventListener('keydown', onEsc)
     return () => window.removeEventListener('keydown', onEsc)
   }, [focusFullscreen, onFocusFullscreenChange])
+
+  // Keep Multi-Note Tabs synced with selected note & pruned against deleted notes
+  useEffect(() => {
+    const validIds = new Set(notes.map((n) => n.id))
+    setOpenTabIds((prev) => {
+      const pruned = prev.filter((id) => validIds.has(id))
+      if (selectedNoteId && validIds.has(selectedNoteId) && !pruned.includes(selectedNoteId)) {
+        return [...pruned.slice(-11), selectedNoteId]
+      }
+      return pruned
+    })
+  }, [selectedNoteId, notes])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`phour_notes_tabs_${profile?.id ?? 'default'}`, JSON.stringify(openTabIds))
+    } catch {
+      // ignore
+    }
+  }, [openTabIds, profile?.id])
+
+  const openTabs = useMemo(
+    () =>
+      openTabIds
+        .map((id) => notes.find((n) => n.id === id))
+        .filter((n): n is NoteItem => Boolean(n)),
+    [openTabIds, notes],
+  )
+
+  const handleCloseTab = async (tabId: string) => {
+    await flushPendingSave()
+    const idx = openTabIds.indexOf(tabId)
+    const nextTabs = openTabIds.filter((id) => id !== tabId)
+    setOpenTabIds(nextTabs)
+    if (selectedNoteId === tabId) {
+      const fallback = nextTabs[Math.max(0, idx - 1)] ?? nextTabs[0] ?? null
+      onSelectNoteId(fallback)
+    }
+  }
+
+  const handleSourcePaste = async (
+    e: React.ClipboardEvent<HTMLTextAreaElement>,
+    noteId: string,
+  ) => {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (!file) continue
+        e.preventDefault()
+        const target = e.currentTarget
+        const start = target.selectionStart ?? draftContent.length
+        const end = target.selectionEnd ?? draftContent.length
+        try {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(String(reader.result || ''))
+            reader.onerror = () => reject(new Error('Failed reading pasted image'))
+            reader.readAsDataURL(file)
+          })
+          if (!dataUrl) return
+          const saved = await phourApi.saveNoteAsset({ imageDataUrl: dataUrl })
+          const alt = file.name.replace(/\.[^.]+$/, '') || 'Image'
+          const snippet = `![${alt}](${saved.relativePath || saved.dataUrl})`
+          const next = `${draftContent.slice(0, start)}${snippet}${draftContent.slice(end)}`
+          setDraftContent(next)
+          scheduleSave(noteId, draftTitle, next, draftFolder)
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : String(err))
+        }
+        return
+      }
+    }
+  }
 
   const toggleInspector = () => {
     setInspectorOpen((prev) => {
@@ -998,6 +1085,108 @@ export function NotesView({
               </>
             ) : selected ? (
               <>
+                {/* Multi-Note Tab Strip (v2.3.0) */}
+                {openTabs.length > 0 && (
+                  <div
+                    role="tablist"
+                    aria-label="Open note tabs"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      overflowX: 'auto',
+                      paddingBottom: 8,
+                      borderBottom: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    {openTabs.map((tabNote) => {
+                      const active = tabNote.id === selected.id
+                      return (
+                        <div
+                          key={tabNote.id}
+                          role="tab"
+                          aria-selected={active}
+                          onMouseDown={(e) => {
+                            if (e.button === 1) {
+                              e.preventDefault()
+                              void handleCloseTab(tabNote.id)
+                            }
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            padding: '4px 8px 4px 10px',
+                            borderRadius: 8,
+                            border: `1px solid ${active ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-app)',
+                            color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                            fontSize: 12,
+                            fontWeight: active ? 600 : 500,
+                            flexShrink: 0,
+                            maxWidth: 185,
+                            cursor: 'pointer',
+                            transition: 'background 140ms ease, border-color 140ms ease',
+                          }}
+                          onClick={async () => {
+                            if (tabNote.id === selected.id) return
+                            await flushPendingSave()
+                            onSetActiveExternal(null)
+                            onSelectNoteId(tabNote.id)
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 6,
+                              height: 6,
+                              borderRadius: 99,
+                              flexShrink: 0,
+                              background: tabNote.extension === 'md' ? 'var(--accent)' : 'var(--cyan)',
+                            }}
+                          />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {tabNote.title || 'Untitled'}
+                          </span>
+                          {openTabs.length > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Close ${tabNote.title} tab`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void handleCloseTab(tabNote.id)
+                              }}
+                              style={{
+                                display: 'inline-grid',
+                                placeItems: 'center',
+                                width: 16,
+                                height: 16,
+                                borderRadius: 4,
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'var(--text-muted)',
+                                cursor: 'pointer',
+                                padding: 0,
+                              }}
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
+                        </div>
+                      )
+                    })}
+                    <button
+                      type="button"
+                      className="win-btn"
+                      style={{ width: 24, height: 24, flexShrink: 0 }}
+                      title="New Markdown note tab"
+                      aria-label="New note tab"
+                      onClick={() => void handleNew('md')}
+                    >
+                      <FilePlus size={12} />
+                    </button>
+                  </div>
+                )}
+
                 {/* Quiet Icon-First Top Note Controls Bar */}
                 <div
                   style={{
@@ -1234,12 +1423,13 @@ export function NotesView({
                         background: 'var(--bg-app)',
                       }}
                       value={draftContent}
-                      placeholder="Raw Markdown source..."
+                      placeholder="Raw Markdown source... (Ctrl+V pastes screenshots)"
                       onChange={(e) => {
                         const val = e.target.value
                         setDraftContent(val)
                         scheduleSave(selected.id, draftTitle, val, draftFolder)
                       }}
+                      onPaste={(e) => void handleSourcePaste(e, selected.id)}
                       onBlur={() => void flushPendingSave()}
                     />
                     <div
@@ -1272,6 +1462,11 @@ export function NotesView({
                       const val = e.target.value
                       setDraftContent(val)
                       scheduleSave(selected.id, draftTitle, val, draftFolder)
+                    }}
+                    onPaste={(e) => {
+                      if (selected.extension === 'md') {
+                        void handleSourcePaste(e, selected.id)
+                      }
                     }}
                     onBlur={() => void flushPendingSave()}
                   />

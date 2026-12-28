@@ -12,10 +12,12 @@ import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { common, createLowlight } from 'lowlight'
 import {
+  AlertTriangle,
   AlignCenter,
   AlignLeft,
   AlignRight,
   Bold,
+  Calendar,
   CheckSquare,
   Code,
   Code2,
@@ -24,7 +26,9 @@ import {
   Heading3,
   Highlighter,
   ImagePlus,
+  Info,
   Italic,
+  Lightbulb,
   Link2,
   List,
   ListOrdered,
@@ -146,6 +150,56 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     hint: 'Highlighted callout block',
     icon: Quote,
     run: (ed) => ed.chain().focus().toggleBlockquote().run(),
+  },
+  {
+    id: 'callout-note',
+    label: 'Callout — Note',
+    hint: 'Obsidian / GitHub [!NOTE] block',
+    icon: Info,
+    run: (ed) =>
+      ed
+        .chain()
+        .focus()
+        .toggleBlockquote()
+        .insertContent('[!NOTE] ')
+        .run(),
+  },
+  {
+    id: 'callout-tip',
+    label: 'Callout — Tip',
+    hint: 'Obsidian / GitHub [!TIP] block',
+    icon: Lightbulb,
+    run: (ed) =>
+      ed
+        .chain()
+        .focus()
+        .toggleBlockquote()
+        .insertContent('[!TIP] ')
+        .run(),
+  },
+  {
+    id: 'callout-warn',
+    label: 'Callout — Warning',
+    hint: 'Obsidian / GitHub [!WARNING] block',
+    icon: AlertTriangle,
+    run: (ed) =>
+      ed
+        .chain()
+        .focus()
+        .toggleBlockquote()
+        .insertContent('[!WARNING] ')
+        .run(),
+  },
+  {
+    id: 'date',
+    label: "Today's Date",
+    hint: 'Insert YYYY-MM-DD stamp',
+    icon: Calendar,
+    run: (ed) => {
+      const now = new Date()
+      const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      ed.chain().focus().insertContent(stamp).run()
+    },
   },
   {
     id: 'table',
